@@ -43,7 +43,7 @@ export const alfa = (color, hh) => String(color||"").startsWith("var(") ? `color
 const VARS_OSCURO = {
   "--bz-navy":"#E6EDF7", "--bz-surface":"#132238", "--bz-bg":"#0B1628", "--bz-border":"#263D5E",
   "--bz-text":"#E6EDF7", "--bz-text2":"#A9B8CC", "--bz-text3":"#8193AB",
-  "--bzf-CBD5E1":"#334B6E", "--bzf-DCFCE7":"#0F3A2A", "--bzf-E3EAF2":"#22385A", "--bzf-E6EDF5":"#1A2B44", "--bzf-E8EEF7":"#1A2B44", "--bzf-ECFDF5":"#0D2B22", "--bzf-EFF6FF":"#10233F", "--bzf-F0F4F8":"#0B1628", "--bzf-F0FDF4":"#0D2B22", "--bzf-F1F5F9":"#1A2B44", "--bzf-F3EEFF":"#241A3D", "--bzf-F3F4F6":"#1A2B44", "--bzf-F5F3FF":"#241A3D", "--bzf-F6F9FC":"#0F1D31", "--bzf-FBFCFE":"#0F1D31", "--bzf-FEE2E2":"#4A1A1D", "--bzf-FEF2F2":"#3A1517", "--bzf-FEF3E2":"#33230F", "--bzf-FFF4E5":"#33230F", "--bzf-FFF7ED":"#33230F", "--bzf-FFF8EF":"#2E200E", "--bzf-FFFBEB":"#33270F", "--bzt-0369A1":"#7DD3FC", "--bzt-047857":"#6EE7B7", "--bzt-065F46":"#6EE7B7", "--bzt-166534":"#86EFAC", "--bzt-1D4ED8":"#93C5FD", "--bzt-1E40AF":"#93C5FD", "--bzt-374151":"#C7D2E0", "--bzt-475569":"#B7C4D6", "--bzt-4A6080":"#A9B8CC", "--bzt-7C3AED":"#C4B5FD", "--bzt-92400E":"#FCD34D", "--bzt-991B1B":"#FCA5A5", "--bzt-9A3412":"#FDBA74", "--bzt-B45309":"#FBBF77", "--bzt-B91C1C":"#FCA5A5", "--bzt-C2410C":"#FDBA74", "--bzt-D97706":"#FBBF24", "--bzl-A7F3D0":"#14532D", "--bzl-BBF7D0":"#14532D", "--bzl-BFDBFE":"#1E3A6E", "--bzl-D1DCE8":"#2A4064", "--bzl-E3EAF2":"#22385A", "--bzl-FDBA74":"#7C4A12", "--bzl-FDE68A":"#6B5214", "--bzl-FECACA":"#7F1D1D"
+  "--bzf-CBD5E1":"#334B6E", "--bzf-DCFCE7":"#0F3A2A", "--bzf-E3EAF2":"#22385A", "--bzf-E6EDF5":"#1A2B44", "--bzf-E8EEF7":"#1A2B44", "--bzf-ECFDF5":"#0D2B22", "--bzf-EFF6FF":"#10233F", "--bzf-F0F4F8":"#0B1628", "--bzf-F0FDF4":"#0D2B22", "--bzf-F1F5F9":"#1A2B44", "--bzf-F3EEFF":"#241A3D", "--bzf-F3F4F6":"#1A2B44", "--bzf-F5F3FF":"#241A3D", "--bzf-F6F9FC":"#0F1D31", "--bzf-FBFCFE":"#0F1D31", "--bzf-FEE2E2":"#4A1A1D", "--bzf-FEF2F2":"#3A1517", "--bzf-FEF3E2":"#33230F", "--bzf-FFF4E5":"#33230F", "--bzf-FFF7ED":"#33230F", "--bzf-FFF8EF":"#2E200E", "--bzf-FFFBEB":"#33270F", "--bzt-0369A1":"#7DD3FC", "--bzt-047857":"#6EE7B7", "--bzt-065F46":"#6EE7B7", "--bzt-166534":"#86EFAC", "--bzt-1D4ED8":"#93C5FD", "--bzt-1E40AF":"#93C5FD", "--bzt-374151":"#C7D2E0", "--bzt-475569":"#B7C4D6", "--bzt-4A6080":"#A9B8CC", "--bzt-7C3AED":"#C4B5FD", "--bzt-92400E":"#FCD34D", "--bzt-991B1B":"#FCA5A5", "--bzt-9A3412":"#FDBA74", "--bzt-B45309":"#FBBF77", "--bzt-B91C1C":"#FCA5A5", "--bzt-C2410C":"#FDBA74", "--bzt-D97706":"#FBBF24", "--bzl-A7F3D0":"#14532D", "--bzl-BBF7D0":"#14532D", "--bzl-BFDBFE":"#1E3A6E", "--bzl-D1DCE8":"#2A4064", "--bzl-E3EAF2":"#22385A", "--bzl-FDBA74":"#7C4A12", "--bzl-FDE68A":"#6B5214", "--bzl-FECACA":"#7F1D1D", "--bzt-0F766E":"#5EEAD4", "--bzf-F0FDFA":"#0B2B28", "--bzt-BE185D":"#F9A8D4", "--bzf-FDF2F8":"#3A1530"
 };
 export const CSS_TEMA_OSCURO = `
 html[data-tema="oscuro"] { color-scheme:dark; ${Object.entries(VARS_OSCURO).map(([k,v])=>`${k}:${v};`).join(" ")} }
@@ -181,16 +181,45 @@ export const obtenerTarifaEstandar = (ambito, tipoServicio, tarifarioEstandar) =
 // (del cliente o, si no tiene, el estándar). Al final se suma el recargo por embalaje si aplica.
 export let TARIFAS_DISTRITO = [];   // lo llena la carga principal del ERP
 export const setTarifasDistritoGlobal = (v) => { TARIFAS_DISTRITO = v || []; };
+// Zonas de cobertura oficiales (vigentes desde ZONAS_VIGENCIA). Lima y Rímac pasaron de Urbano a Semi Urbano.
+export const ZONAS_VIGENCIA = "2026-11-30";
 export const ZONAS_LIMA = {
+  urbano: ["Barranco","Breña","Chorrillos","El Agustino","Jesús María","La Victoria","Lince","Magdalena del Mar","Miraflores","Pueblo Libre","San Borja","San Isidro","San Luis","San Miguel","Santiago de Surco","Surquillo"],
+  semi_urbano: ["Lima","Rímac","Callao","Bellavista","Carmen de la Legua Reynoso","La Perla","La Punta","Ate","Independencia","La Molina","Los Olivos","San Juan de Lurigancho","San Juan de Miraflores","San Martín de Porres","Santa Anita","Villa El Salvador","Villa María del Triunfo"],
+  periferico: ["Comas","Ventanilla","Mi Perú","Ancón","Carabayllo","Chaclacayo","Cieneguilla","Lurigancho-Chosica","Lurín","Pachacámac","Puente Piedra"],
+};
+// Zonas que regían antes de esa fecha: se usan para pedidos anteriores, así sus montos no cambian.
+const ZONAS_LIMA_ANTERIOR = {
   urbano: ["Lima","Barranco","Breña","Chorrillos","El Agustino","Jesús María","La Victoria","Lince","Magdalena del Mar","Miraflores","Pueblo Libre","Rímac","San Borja","San Isidro","San Luis","San Miguel","Santiago de Surco","Surquillo"],
   semi_urbano: ["Callao","Ate","Independencia","La Molina","Los Olivos","San Juan de Lurigancho","San Juan de Miraflores","San Martín de Porres","Santa Anita","Villa El Salvador","Villa María del Triunfo"],
   periferico: ["Comas","Ventanilla","Carabayllo","Lurigancho-Chosica","Lurín","Pachacámac","Puente Piedra"],
 };
 export const normDist = (t) => (t||"").toString().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ").trim();
-export const ambitoDeDistrito = (d) => { const n = normDist(d); if (!n) return null; for (const a in ZONAS_LIMA) if (ZONAS_LIMA[a].some(z=>normDist(z)===n)) return a; return null; };
-export const calcularTarifaPedido = ({ empresa, ambito, tipoServicio, pesoKg, distrito, embalaje }, tarifariosCliente=[], tarifarioEstandar=[]) => {
+// Ámbito de un distrito según la fecha del pedido (sin fecha = hoy)
+export const ambitoDeDistrito = (d, fecha) => {
+  const n = normDist(d); if (!n) return null;
+  const f = fecha ? String(fecha).slice(0,10) : null;
+  const zonas = f && f < ZONAS_VIGENCIA ? ZONAS_LIMA_ANTERIOR : ZONAS_LIMA;
+  for (const a in zonas) if (zonas[a].some(z=>normDist(z)===n)) return a;
+  return null;
+};
+export const calcularTarifaPedido = ({ empresa, ambito, tipoServicio, pesoKg, distrito, embalaje, tipoOperacion, fecha }, tarifariosCliente=[], tarifarioEstandar=[]) => {
+  // Recolección: precio por visita definido en el cliente (no depende del peso ni del distrito)
+  if (tipoOperacion==="recoleccion") {
+    const v = empresa && empresa.tarifa_recoleccion;
+    const t = v!=null && v!=="" ? (parseFloat(v)||0) : 0;
+    return { tarifa:Math.round(t*100)/100, base:t, recargo:0, origen: t>0 ? "tarifa de recolección del cliente" : "sin tarifa de recolección",
+      aviso: t>0 ? "" : (empresa ? "Este cliente no tiene tarifa de recolección. Defínela en Clientes → Cómo se cobra." : "Elige el cliente para aplicar su tarifa de recolección."), ambito: ambito || ambitoDeDistrito(distrito, fecha) || "urbano" };
+  }
+  const r0 = calcularTarifaPedidoBase({ empresa, ambito, tipoServicio, pesoKg, distrito, embalaje, fecha }, tarifariosCliente, tarifarioEstandar);
+  // Logística inversa y cambio: tarifa de entrega + recargo % del cliente
+  const pct = tipoOperacion==="inversa" ? parseFloat(empresa && empresa.recargo_inversa_pct) : tipoOperacion==="cambio" ? parseFloat(empresa && empresa.recargo_cambio_pct) : 0;
+  if (pct>0) { const extra = r0.base*pct/100; return { ...r0, tarifa:Math.round((r0.tarifa+extra)*100)/100, origen:`${r0.origen} + ${pct}% por ${tipoOperacion==="inversa"?"logística inversa":"cambio"}` }; }
+  return r0;
+};
+const calcularTarifaPedidoBase = ({ empresa, ambito, tipoServicio, pesoKg, distrito, embalaje, fecha }, tarifariosCliente=[], tarifarioEstandar=[]) => {
   const modo = (empresa && empresa.modo_pedido) || "tarifario";
-  const amb = ambito || ambitoDeDistrito(distrito) || "urbano";
+  const amb = ambito || ambitoDeDistrito(distrito, fecha) || "urbano";
   let base = null, origen = "", aviso = "";
   if (empresa && modo==="fijo" && empresa.precio_fijo_pedido!=null && empresa.precio_fijo_pedido!=="") {
     base = parseFloat(empresa.precio_fijo_pedido)||0; origen = "precio fijo por pedido del cliente";
@@ -227,13 +256,56 @@ export async function geocodificarDireccion(direccion, distrito) {
 }
 export const esperar = (ms) => new Promise(r => setTimeout(r, ms));
 
+// ── TIPOS DE OPERACIÓN ────────────────────────────────────────
+// Cada tipo tiene su código (para análisis y facturación) y su prefijo de tracking con correlativo propio.
+export const TIPOS_OPERACION = {
+  entrega:     { cod:"ENT", prefijo:"BZ", label:"Entrega",           ok:"Entregado",        fail:"No entregado",        icon:"package",   color:"var(--bzt-1D4ED8, #1D4ED8)", bg:"var(--bzf-EFF6FF, #EFF6FF)" },
+  recoleccion: { cod:"REC", prefijo:"RC", label:"Recolección",       ok:"Recolectado",      fail:"No recolectado",      icon:"warehouse", color:"var(--bzt-0F766E, #0F766E)", bg:"var(--bzf-F0FDFA, #F0FDFA)" },
+  inversa:     { cod:"INV", prefijo:"LI", label:"Logística inversa", ok:"Retirado",         fail:"No retirado",         icon:"undo",      color:"var(--bzt-7C3AED, #7C3AED)", bg:"var(--bzf-F5F3FF, #F5F3FF)" },
+  cambio:      { cod:"CAM", prefijo:"CB", label:"Cambio",            ok:"Cambio realizado", fail:"Cambio no realizado", icon:"swap",      color:"var(--bzt-BE185D, #BE185D)", bg:"var(--bzf-FDF2F8, #FDF2F8)" },
+};
+export const tipoDe = (p) => TIPOS_OPERACION[(p && p.tipo_operacion) || "entrega"] ? ((p && p.tipo_operacion) || "entrega") : "entrega";
+// Nombre del estado según el tipo: un retiro «entregado» se muestra como «Retirado», etc.
+export const etiquetaEstado = (estado, tipo) => {
+  const t = TIPOS_OPERACION[tipo || "entrega"] || TIPOS_OPERACION.entrega;
+  if (estado==="entregado") return t.ok;
+  if (estado==="no_entregado") return t.fail;
+  return (ESTADOS_PEDIDO[estado] || {}).label || estado;
+};
+// Interpreta lo que viene en un Excel: "Recolección", "REC", "RC", "devolución", "LI"…
+export const normalizarTipoOperacion = (v) => {
+  const t = String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase();
+  if (!t || /^(ent|entrega|bz|delivery|despacho)$/.test(t)) return "entrega";
+  if (/^(rec|rc|recoleccion|recojo|pickup|recogida)$/.test(t)) return "recoleccion";
+  if (/^(inv|li|inversa|logistica inversa|devolucion|retiro|retorno)$/.test(t)) return "inversa";
+  if (/^(cam|cb|cambio|canje)$/.test(t)) return "cambio";
+  return null;
+};
+export const ESTADOS_PRODUCTO = ["Completo y en buen estado", "Con daños visibles", "Incompleto (faltan piezas o accesorios)", "Sin empaque original"];
+export const MOTIVOS_DEVOLUCION = ["Cambio de talla o modelo", "Producto defectuoso", "No corresponde a lo pedido", "Cliente desistió de la compra", "Otro"];
+export const ESTADOS_ALMACEN = { por_recibir:["Por recibir en almacén","warn"], en_almacen:["En almacén Boaz","info"], devuelto:["Devuelto al cliente","ok"] };
+// Código de tracking según el tipo (usa el correlativo propio de cada tipo)
+export async function generarCodigoPedido(tipo="entrega") {
+  const r = await sb.rpc("generar_codigo_operacion", { p_tipo: tipo });
+  if (!r.error && r.data) return r.data;
+  if (tipo==="entrega") { const r2 = await sb.rpc("generar_codigo_boaz"); if (!r2.error && r2.data) return r2.data; throw new Error(r2.error ? r2.error.message : "sin código"); }
+  throw new Error("Para crear recolecciones, retiros o cambios falta ejecutar tipos_operacion_boaz.sql en Supabase.");
+}
+// Etiqueta compacta del tipo (la entrega no se marca para no recargar las listas)
+export function EtiquetaTipo({ tipo, siempre=false, size=11 }) {
+  const k = tipo || "entrega"; const t = TIPOS_OPERACION[k] || TIPOS_OPERACION.entrega;
+  if (k==="entrega" && !siempre) return null;
+  return <span title={`${t.label} · código ${t.cod}`} style={{ display:"inline-flex", alignItems:"center", gap:4, fontSize:size, fontWeight:700, padding:"2px 8px", borderRadius:6, background:t.bg, color:t.color, whiteSpace:"nowrap" }}><Ico n={t.icon} size={size+1}/>{t.label}</span>;
+}
+
 export const ROLES_ACCESO = {
-  admin: ["dashboard","ayuda","pedidos","servicios","repartidores","unidades","incidencias","inventario","clientes","cotizaciones","catalogo","liquidacion-clientes","facturacion","cobranza","liquidaciones","liquidacion-transporte","planilla","gastos","reportes","rentabilidad","usuarios","configuracion"],
-  operaciones: ["dashboard","ayuda","pedidos","servicios","repartidores","unidades","incidencias","inventario","clientes","cotizaciones","catalogo"],
+  admin: ["dashboard","ayuda","pedidos","servicios","repartidores","unidades","incidencias","retornos","inventario","clientes","cotizaciones","catalogo","liquidacion-clientes","facturacion","cobranza","liquidaciones","liquidacion-transporte","planilla","gastos","reportes","rentabilidad","usuarios","configuracion"],
+  operaciones: ["dashboard","ayuda","pedidos","servicios","repartidores","unidades","incidencias","retornos","inventario","clientes","cotizaciones","catalogo"],
   finanzas: ["dashboard","ayuda","servicios","clientes","cotizaciones","catalogo","liquidacion-clientes","facturacion","cobranza","liquidaciones","liquidacion-transporte","planilla","gastos","reportes","rentabilidad"],
 };
-export const Chip = ({ estado, size="sm" }) => {
-  const s = ESTADOS_PEDIDO[estado] || { bg:"var(--bzf-F3F4F6, #F3F4F6)", color:"var(--bzt-374151, #374151)", label: estado };
+export const Chip = ({ estado, size="sm", tipo }) => {
+  const s0 = ESTADOS_PEDIDO[estado] || { bg:"var(--bzf-F3F4F6, #F3F4F6)", color:"var(--bzt-374151, #374151)", label: estado };
+  const s = { ...s0, label: etiquetaEstado(estado, tipo) };
   return (
     <span style={{ background: s.bg, color: s.color, padding: size==="sm" ? "3px 10px" : "5px 14px",
       borderRadius: 20, fontSize: size==="sm" ? 11 : 12, fontWeight: 700, whiteSpace:"nowrap",
@@ -448,6 +520,8 @@ export const ICONOS = {
   copy:'<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   moon:'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/>',
+  swap:'<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>',
   printer:'<path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/>',
   help:'<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
   book:'<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',

@@ -1,6 +1,6 @@
 // BOAZ ERP — módulo "ventas" (parte de BoazERP; ver src/BoazERP.jsx)
 import { useState, useEffect, useCallback, useRef, useMemo, Fragment } from "react";
-import { alfa, Ayuda, B, BtnIco, BtnPri, BtnSec, Buscador, CARD, Cargando, Confirm, EstadoVacio, Etiqueta, Ico, Kpi, KpiDS, TAB_CONT, TAB_SEG, TD, TDN, TDS, Tabs, Th, XLSX, asegurarXLSX, diaLocal, escHTML, fmt, inp, lbl, sb, traerTodo, usePaginacion } from "./base.jsx";
+import { alfa, Ayuda, B, EtiquetaTipo, TIPOS_OPERACION, tipoDe, BtnIco, BtnPri, BtnSec, Buscador, CARD, Cargando, Confirm, EstadoVacio, Etiqueta, Ico, Kpi, KpiDS, TAB_CONT, TAB_SEG, TD, TDN, TDS, Tabs, Th, XLSX, asegurarXLSX, diaLocal, escHTML, fmt, inp, lbl, sb, traerTodo, usePaginacion } from "./base.jsx";
 import { clienteCobraPorPedido } from "./dashboard.jsx";
 import { TIPOS_SERV, cargarServicios, montoAsignacionPendiente } from "./operacion.jsx";
 import { solN } from "./costos.jsx";
@@ -922,6 +922,9 @@ export function LiquidacionClientes({ pedidos, empresas, unidades, asignacionesU
   const nombreEmpresa = (id) => empresas.find(e=>e.id===id)?.nombre || "—";
 
   const subtotal = filtrados.reduce((a,p)=>a+(parseFloat(p.tarifa_s)||0),0);
+  // Desglose por tipo de operación (ENT, REC, INV, CAM) para análisis y facturación
+  const porTipoPed = {};
+  filtrados.forEach(p => { const k = tipoDe(p); const g = porTipoPed[k] || (porTipoPed[k] = { n:0, monto:0 }); g.n++; g.monto += parseFloat(p.tarifa_s)||0; });
   const igv = subtotal * 0.18;
   const total = subtotal * 1.18;
 
@@ -947,14 +950,16 @@ export function LiquidacionClientes({ pedidos, empresas, unidades, asignacionesU
       const wb = XLSX.utils.book_new();
       const resumen = [["Pre-facturación", tituloCliente], ["Período", `${fmt.fecha(fechaInicio)} al ${fmt.fecha(fechaFin)}`], [],
         ["Concepto","Cantidad","Subtotal (S/)"],
-        ["Pedidos", filtrados.length, n2(subtotal)], ["Unidades por día", filasTransporte.length, n2(subtotalTransporte)], ["Viajes, recojos y servicios cotizados", servPer.length, n2(subtotalServ)],
+        ["Pedidos", filtrados.length, n2(subtotal)],
+        ...Object.entries(porTipoPed).map(([k,g]) => [`   · ${TIPOS_OPERACION[k].label} (${TIPOS_OPERACION[k].cod})`, g.n, n2(g.monto)]),
+        ["Unidades por día", filasTransporte.length, n2(subtotalTransporte)], ["Viajes, recojos y servicios cotizados", servPer.length, n2(subtotalServ)],
         [], ["Subtotal","",n2(subtotalGen)], ["IGV 18%","",n2(igvGen)], ["TOTAL A FACTURAR","",n2(totalGen)]];
       if (empresaId==="todas") { resumen.push([], ["Cliente","Pedidos","Unidades","Servicios","Subtotal","Total con IGV"]);
         Object.values(porCliente).forEach(c => { const st = c.pedidos+c.unidades+c.servicios; resumen.push([c.nombre, n2(c.pedidos), n2(c.unidades), n2(c.servicios), n2(st), n2(st*1.18)]); }); }
       const wsR = XLSX.utils.aoa_to_sheet(resumen); wsR["!cols"] = [{wch:38},{wch:14},{wch:16},{wch:14},{wch:14},{wch:16}];
       XLSX.utils.book_append_sheet(wb, wsR, "Resumen");
       if (filtrados.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filtrados.map(p => { const sub = parseFloat(p.tarifa_s)||0; return {
-        "Tracking Boaz":p.omd, "N° Orden":p.cliente_referencia||"", Cliente:nombreEmpresa(p.empresa_id), Destinatario:p.dest_nombre||"", Distrito:p.dest_distrito||"", Servicio:p.tipo_servicio||"", Fecha:fmt.fecha(p.created_at),
+        "Tracking Boaz":p.omd, "Tipo":TIPOS_OPERACION[tipoDe(p)].label, "Cód. tipo":TIPOS_OPERACION[tipoDe(p)].cod, "N° Orden":p.cliente_referencia||"", Cliente:nombreEmpresa(p.empresa_id), Destinatario:p.dest_nombre||"", Distrito:p.dest_distrito||"", Servicio:p.tipo_servicio||"", Fecha:fmt.fecha(p.created_at),
         Subtotal:n2(sub), IGV:n2(sub*0.18), Total:n2(sub*1.18) }; })), "Pedidos");
       if (filasTransporte.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filasTransporte.map(f => ({
         Cliente:nombreEmpresa(f.asignacion.empresa_id), Placa:(f.unidad && f.unidad.placa)||"", "Tipo de vehículo":(f.unidad && f.unidad.tipo_vehiculo)||"", "Días trabajados":f.dias, "Tarifa/día":n2(f.asignacion.tarifa_dia),
@@ -1129,15 +1134,21 @@ export function LiquidacionClientes({ pedidos, empresas, unidades, asignacionesU
             {filtrados.length>0 && (
               <div style={{ ...CARD, overflow:"hidden", marginBottom:16 }}>
                 {cabecera("package", "Pedidos", filtrados.length.toLocaleString("en-US"), subtotal)}
+                {Object.keys(porTipoPed).length>1 || !porTipoPed.entrega ? (
+                  <div style={{ display:"flex", gap:8, flexWrap:"wrap", padding:"10px 16px", borderBottom:`1px solid ${B.border}` }}>
+                    {Object.entries(porTipoPed).map(([k,g]) => { const t = TIPOS_OPERACION[k]; return (
+                      <span key={k} style={{ fontSize:12, background:t.bg, color:t.color, borderRadius:20, padding:"4px 11px", fontWeight:600 }}>{t.label} ({t.cod}): <b>{g.n}</b> · {fmt.sol(g.monto)}</span>); })}
+                  </div>) : null}
                 <div style={{ maxHeight:340, overflow:"auto" }}>
                 <table style={{ width:"100%", borderCollapse:"collapse" }}>
                   <thead><tr>
-                    {["Tracking Boaz","N° Orden", ...(todas?["Cliente"]:[]), "Destinatario","Distrito","Fecha"].map(h=><th key={h} style={thS}>{h}</th>)}<th style={{ ...thS, textAlign:"right" }}>Subtotal</th>
+                    {["Tracking Boaz","Tipo","N° Orden", ...(todas?["Cliente"]:[]), "Destinatario","Distrito","Fecha"].map(h=><th key={h} style={thS}>{h}</th>)}<th style={{ ...thS, textAlign:"right" }}>Subtotal</th>
                   </tr></thead>
                   <tbody>
                     {filtrados.map(p=>(
                       <tr key={p.id}>
                         <td style={{ ...tdS, fontWeight:700, color:B.navy, whiteSpace:"nowrap" }}>{p.omd}</td>
+                        <td style={{ ...tdS, whiteSpace:"nowrap" }}><EtiquetaTipo tipo={p.tipo_operacion} siempre size={10}/></td>
                         <td style={{ ...tdS, color:B.textSec }}>{p.cliente_referencia||"—"}</td>
                         {todas && <td style={{ ...tdS, color:B.textSec }}>{nombreEmpresa(p.empresa_id)}</td>}
                         <td style={tdS}>{p.dest_nombre}</td>
@@ -1212,7 +1223,7 @@ export function LiquidacionClientes({ pedidos, empresas, unidades, asignacionesU
       })()}
       {confirmar && <Confirm msg={confirmar.msg} onOk={confirmar.ok} onCancel={()=>setConfirmar(null)}/>}
       {emitir && <ModalEmitirFactura empresa={empresas.find(e=>e.id===empresaId)} desde={fechaInicio} hasta={fechaFin}
-        pedidos={filtrados} subtotalPed={subtotal} filasTransporte={filasTransporte} subtotalUnid={subtotalTransporte} servicios={servPer} subtotalServ={subtotalServ}
+        pedidos={filtrados} subtotalPed={subtotal} porTipo={Object.fromEntries(Object.entries(porTipoPed).map(([k,g])=>[k,g.n]))} filasTransporte={filasTransporte} subtotalUnid={subtotalTransporte} servicios={servPer} subtotalServ={subtotalServ}
         toast={toast} onClose={()=>setEmitir(false)}
         onEmitida={(ids) => { setEmitir(false); setEmitidos(prev => { const n = new Set(prev); ids.forEach(i=>n.add(i)); return n; }); setRecarga(r=>r+1); onRefresh && onRefresh({ silencioso:true }); }}
         onIrFacturacion={onIr ? ()=>onIr("facturacion") : null}/>}
@@ -1230,20 +1241,22 @@ export function siguienteNumero(numeros) {
   (numeros||[]).forEach(n => { const t = String(n||"").trim(); if (!/^\d+$/.test(t)) return; const v = parseInt(t,10); if (v>=max) { max = v; ancho = t.length; } });
   const sig = String(max+1); return ancho>sig.length ? sig.padStart(ancho,"0") : sig;
 }
-export function descripcionFactura({ desde, hasta, nPed, nDiasUnid, nUnid, nServ }) {
+export function descripcionFactura({ desde, hasta, nPed, nDiasUnid, nUnid, nServ, porTipo }) {
   const partes = [];
-  if (nPed) partes.push(`${nPed.toLocaleString("en-US")} entrega${nPed===1?"":"s"}`);
+  const NOMBRES = { entrega:["entrega","entregas"], recoleccion:["recolección","recolecciones"], inversa:["retiro de logística inversa","retiros de logística inversa"], cambio:["cambio","cambios"] };
+  if (porTipo && Object.keys(porTipo).length) Object.entries(porTipo).forEach(([k,n]) => { if (n) partes.push(`${n.toLocaleString("en-US")} ${(NOMBRES[k]||NOMBRES.entrega)[n===1?0:1]}`); });
+  else if (nPed) partes.push(`${nPed.toLocaleString("en-US")} entrega${nPed===1?"":"s"}`);
   if (nDiasUnid) partes.push(`${nDiasUnid} día${nDiasUnid===1?"":"s"} de unidad${nUnid>1?` (${nUnid} unidades)`:""}`);
   if (nServ) partes.push(`${nServ} servicio${nServ===1?"":"s"} adicional${nServ===1?"":"es"}`);
   return `Servicio de transporte y distribución del ${fmt.fecha(desde)} al ${fmt.fecha(hasta)}` + (partes.length ? `: ${partes.join(", ")}` : "");
 }
 const enLotes = async (ids, fn, tam=150) => { for (let i=0; i<ids.length; i+=tam) { const { error } = await fn(ids.slice(i,i+tam)); if (error) return error; } return null; };
 
-export function ModalEmitirFactura({ empresa, desde, hasta, pedidos, subtotalPed, filasTransporte, subtotalUnid, servicios, subtotalServ, toast, onClose, onEmitida, onIrFacturacion }) {
+export function ModalEmitirFactura({ empresa, desde, hasta, pedidos, subtotalPed, porTipo, filasTransporte, subtotalUnid, servicios, subtotalServ, toast, onClose, onEmitida, onIrFacturacion }) {
   const nDiasUnid = filasTransporte.reduce((t,f)=>t+f.dias,0);
   const subtotal = r2(subtotalPed + subtotalUnid + subtotalServ);
   const sinTarifa = pedidos.filter(p => !(parseFloat(p.tarifa_s)>0)).length;
-  const [f, setF] = useState({ serie:"E001", numero:"", fecha:diaLocal(), descripcion: descripcionFactura({ desde, hasta, nPed:pedidos.length, nDiasUnid, nUnid:filasTransporte.length, nServ:servicios.length }), det:false, pct:"4" });
+  const [f, setF] = useState({ serie:"E001", numero:"", fecha:diaLocal(), descripcion: descripcionFactura({ desde, hasta, nPed:pedidos.length, porTipo, nDiasUnid, nUnid:filasTransporte.length, nServ:servicios.length }), det:false, pct:"4" });
   const [numeros, setNumeros] = useState([]);
   const [paso, setPaso] = useState("");   // texto de progreso mientras guarda
   const [err, setErr] = useState("");

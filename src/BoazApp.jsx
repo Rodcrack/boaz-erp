@@ -41,6 +41,10 @@ const ICONOS = {
   truck:'<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
   user:'<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   xcircle:'<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+  warehouse:'<path d="M22 8.35V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.35A2 2 0 0 1 3.26 6.5l8-3.2a2 2 0 0 1 1.48 0l8 3.2A2 2 0 0 1 22 8.35Z"/><path d="M6 18h12"/><path d="M6 14h12"/><rect width="12" height="12" x="6" y="10"/>',
+  undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/>',
+  swap:'<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>',
+  scan:'<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8v8"/><path d="M11 8v8"/><path d="M15 8v8"/>'
 };
 function Ico({ n, size=18, color="currentColor", sw=1.8, style }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={sw}
@@ -75,6 +79,27 @@ const ESTADOS = {
   entregado:   { label:"Entregado",   color:"#059669", bg:"#ECFDF5" },
   no_entregado:{ label:"No entregado",color:"#DC2626", bg:"#FEF2F2" },
 };
+
+// ── TIPOS DE OPERACIÓN ──────────────────────────────────────────
+// Cada tipo tiene su propio flujo de evidencia, sus motivos de falla y su código (ENT, REC, INV, CAM).
+const TIPOS_OP = {
+  entrega:     { cod:"ENT", label:"Entrega",           verbo:"Entregar",   ok:"Entregado",        fail:"No entregado",        btnOk:"Marcar entregado",    btnFail:"No entregado",          icon:"package",   color:"#2563EB", bg:"#EFF6FF" },
+  recoleccion: { cod:"REC", label:"Recolección",       verbo:"Recolectar", ok:"Recolectado",      fail:"No recolectado",      btnOk:"Confirmar recolección", btnFail:"No se pudo recolectar", icon:"warehouse", color:"#0F766E", bg:"#F0FDFA" },
+  inversa:     { cod:"INV", label:"Logística inversa", verbo:"Retirar",    ok:"Retirado",         fail:"No retirado",         btnOk:"Confirmar retiro",    btnFail:"No se pudo retirar",    icon:"undo",      color:"#7C3AED", bg:"#F5F3FF" },
+  cambio:      { cod:"CAM", label:"Cambio",            verbo:"Cambiar",    ok:"Cambio realizado", fail:"Cambio no realizado", btnOk:"Confirmar cambio",    btnFail:"Cambio no realizado",   icon:"swap",      color:"#BE185D", bg:"#FDF2F8" },
+};
+const tipoDe = (p) => (p && TIPOS_OP[p.tipo_operacion]) ? p.tipo_operacion : "entrega";
+const etiquetaEstado = (p) => { const t = TIPOS_OP[tipoDe(p)]; return p.estado==="entregado" ? t.ok : p.estado==="no_entregado" ? t.fail : (ESTADOS[p.estado]?.label || p.estado); };
+const MOTIVOS_POR_TIPO = {
+  recoleccion: ["Mercadería no estaba lista", "Local cerrado / sin atención", "Sin guía o documentos", "Cliente reprogramó la recolección", "Dirección incorrecta / no ubicable", "Otro"],
+  inversa: ["Cliente ausente", "Cliente no entregó el producto", "Producto no coincide con lo solicitado", "Producto incompleto o dañado (no se aceptó)", "Cliente reprogramó", "Dirección incorrecta / no ubicable", "Otro"],
+  cambio: ["Cliente ausente", "Cliente no entregó el producto anterior", "Cliente rechazó el producto nuevo", "Cliente reprogramó", "Dirección incorrecta / no ubicable", "Otro"],
+};
+const ESTADOS_PRODUCTO = ["Completo y en buen estado", "Con daños visibles", "Incompleto (faltan piezas o accesorios)", "Sin empaque original"];
+function EtiquetaTipo({ p, size=10 }) {
+  const k = tipoDe(p); if (k==="entrega") return null; const t = TIPOS_OP[k];
+  return <span style={{ display:"inline-flex", alignItems:"center", gap:4, fontSize:size, fontWeight:800, padding:"2px 8px", borderRadius:6, background:t.bg, color:t.color, whiteSpace:"nowrap" }}><Ico n={t.icon} size={size+2}/>{t.label}</span>;
+}
 
 const MOTIVOS_NO_ENTREGA = [
   "Cliente ausente",
@@ -219,7 +244,7 @@ function pareceProblemaDeConexion(e) {
   return /network|fetch|failed to fetch|conexi[oó]n|internet|timeout/.test(msg);
 }
 
-async function guardarEvidenciaYEstado({ pedidoId, nuevoEstado, fotosFiles, motivo, responsable, recibidoPor, comentario }) {
+async function guardarEvidenciaYEstado({ pedidoId, nuevoEstado, fotosFiles, motivo, responsable, recibidoPor, comentario, tipoOp="entrega", datosOp=null, recoleccionIds=null }) {
   const [gpsPos, comprimidas] = await Promise.all([
     obtenerGPS(),
     Promise.all(fotosFiles.map(f => comprimirImagen(f.file))),
@@ -236,10 +261,15 @@ async function guardarEvidenciaYEstado({ pedidoId, nuevoEstado, fotosFiles, moti
     payload.motivo_no_entrega = motivo;
     payload.comentario_no_entrega = comentario || null;
   }
+  // Datos propios del tipo (bultos, estado del producto, quién entregó…) y paso al almacén Boaz
+  if (datosOp && Object.keys(datosOp).length) payload.datos_operacion = datosOp;
+  if (nuevoEstado === "entregado" && (tipoOp === "inversa" || tipoOp === "cambio")) payload.almacen_estado = "por_recibir";
+  const T = TIPOS_OP[tipoOp] || TIPOS_OP.entrega;
   const tipoEvento = nuevoEstado === "entregado" ? "foto_entrega" : "foto_no_entrega";
+  const extraTxt = datosOp ? [datosOp.bultos_recogidos!=null && `${datosOp.bultos_recogidos} bulto(s)`, datosOp.estado_producto && `producto: ${datosOp.estado_producto.toLowerCase()}`].filter(Boolean).join(", ") : "";
   const detalleEvento = nuevoEstado === "entregado"
-    ? `Entregado a ${recibidoPor}${comentario ? " — "+comentario : ""}`
-    : `No entregado: ${motivo}${comentario ? " — "+comentario : ""}`;
+    ? (tipoOp==="entrega" ? `Entregado a ${recibidoPor}` : `${T.ok}${recibidoPor ? (tipoOp==="cambio" ? " — recibió "+recibidoPor : " — entregó "+recibidoPor) : ""}${extraTxt ? " ("+extraTxt+")" : ""}`) + (comentario ? " — "+comentario : "")
+    : `${T.fail}: ${motivo}${comentario ? " — "+comentario : ""}`;
 
   try {
     const urls = await subirFotosYUrls(pedidoId, tipoEvento, comprimidas);
@@ -249,6 +279,7 @@ async function guardarEvidenciaYEstado({ pedidoId, nuevoEstado, fotosFiles, moti
     ];
     const { error } = await rpcApp("rep_pedido_actualizar", { p_ids: [pedidoId], p_cambios: payload, p_eventos: eventos });
     if (error) throw error;
+    if (recoleccionIds && recoleccionIds.length) await completarRecoleccion(pedidoId, recoleccionIds);
     return { ok: true, offline: false };
   } catch (e) {
     if (!pareceProblemaDeConexion(e)) {
@@ -260,10 +291,15 @@ async function guardarEvidenciaYEstado({ pedidoId, nuevoEstado, fotosFiles, moti
     for (const blob of comprimidas) fotosBase64.push(await blobToBase64(blob));
     encolar({
       tipo: "evidencia", pedidoId, payload, tipoEvento, detalleEvento,
-      timestamp, lat: gpsPos?.lat, lng: gpsPos?.lng, fotosBase64,
+      timestamp, lat: gpsPos?.lat, lng: gpsPos?.lng, fotosBase64, recoleccionIds: recoleccionIds || null,
     });
     return { ok: true, offline: true };
   }
+}
+
+// Marca como recolectadas las entregas que se recogieron (no bloquea si falta el SQL nuevo)
+async function completarRecoleccion(recoleccionId, ids) {
+  try { await rpcApp("rep_recoleccion_completar", { p_recoleccion: recoleccionId, p_ids: ids }); } catch (e) { console.warn("recolección:", e); }
 }
 
 async function registrarContacto(pedidoId, tipo) {
@@ -367,6 +403,7 @@ async function procesarCola() {
         ];
         const { error } = await rpcApp("rep_pedido_actualizar", { p_ids: [accion.pedidoId], p_cambios: accion.payload, p_eventos: eventos });
         if (error) throw error;
+        if (accion.recoleccionIds && accion.recoleccionIds.length) await completarRecoleccion(accion.pedidoId, accion.recoleccionIds);
         ok++;
         continue;
       }
@@ -1444,7 +1481,7 @@ function Inicio({ repartidor, pedidos, onVerPedido, onLogout, onIniciarRuta, ini
               <div style={{ display:"flex", justifyContent:"space-between",
                 alignItems:"flex-start", marginBottom:8 }}>
                 <div>
-                  <div style={{ fontSize:14, fontWeight:800, color:C.navy }}>{p.omd}</div>
+                  <div style={{ fontSize:14, fontWeight:800, color:C.navy, display:"flex", alignItems:"center", gap:6, flexWrap:"wrap" }}>{p.omd}<EtiquetaTipo p={p}/></div>
                   {p.cliente_referencia && (
                     <div style={{ fontSize:10, color:C.textMut }}>N° Orden: {p.cliente_referencia}</div>
                   )}
@@ -1452,7 +1489,7 @@ function Inicio({ repartidor, pedidos, onVerPedido, onLogout, onIniciarRuta, ini
                 <span style={{ fontSize:11, padding:"3px 10px", borderRadius:20,
                   fontWeight:700, background:ESTADOS[p.estado]?.bg,
                   color:ESTADOS[p.estado]?.color, border:`1px solid ${ESTADOS[p.estado]?.color}33` }}>
-                  {ESTADOS[p.estado]?.label}
+                  {etiquetaEstado(p)}
                 </span>
               </div>
               <div style={{ fontSize:14, fontWeight:600, color:C.textPri, marginBottom:4 }}>
@@ -1465,8 +1502,8 @@ function Inicio({ repartidor, pedidos, onVerPedido, onLogout, onIniciarRuta, ini
                 alignItems:"center", marginTop:8 }}>
                 <span style={{ fontSize:11, color:C.textMut }}>{p.dest_distrito}</span>
                 <span style={{ fontSize:12, fontWeight:800,
-                  color: p.cobro_destino ? "#C2410C" : C.green }}>
-                  {p.cobro_destino ? "COD" : "Pagado"}
+                  color: tipoDe(p)!=="entrega" ? TIPOS_OP[tipoDe(p)].color : p.cobro_destino ? "#C2410C" : C.green }}>
+                  {tipoDe(p)==="recoleccion" ? `Recoger${p.datos_operacion?.bultos_esperados ? " "+p.datos_operacion.bultos_esperados+" bulto(s)" : ""}` : tipoDe(p)==="inversa" ? "Retirar producto" : tipoDe(p)==="cambio" ? (p.cobro_destino ? "Cambio · COD" : "Entregar y retirar") : p.cobro_destino ? "COD" : "Pagado"}
                 </span>
               </div>
             </div>
@@ -1486,11 +1523,51 @@ function DetallePedido({ pedido: p, posicionRuta, onVolver, onActualizar, onActu
   const [detalleOtro, setDetalleOtro] = useState("");
   const [recibidoPor, setRecibidoPor] = useState("");
   const [comentario, setComentario] = useState("");
+  // Datos según el tipo de operación
+  const tipo = tipoDe(p); const T = TIPOS_OP[tipo]; const dOp = p.datos_operacion || {};
+  const [entregadoPor, setEntregadoPor] = useState("");
+  const [dni, setDni] = useState("");
+  const [estadoProducto, setEstadoProducto] = useState("");
+  const [bultos, setBultos] = useState("");
+  const [items, setItems] = useState([]);           // entregas vinculadas a esta recolección
+  const [escaneados, setEscaneados] = useState(() => new Set());
+  const [escaneando, setEscaneando] = useState(false);
+  useEffect(() => {
+    if (tipo!=="recoleccion") return;
+    let vivo = true;
+    rpcApp("rep_recoleccion_items", { p_recoleccion: p.id }).then(({ data }) => { if (vivo && Array.isArray(data)) setItems(data); }).catch(()=>{});
+    return () => { vivo = false; };
+  }, [p.id, tipo]);
+  const esperados = parseInt(dOp.bultos_esperados) || items.length || 0;
+  const marcarEscaneo = (texto) => {
+    const cod = String(texto||"").trim().toUpperCase();
+    const it = items.find(x => (x.omd||"").toUpperCase()===cod || (x.cliente_referencia||"").toUpperCase()===cod);
+    if (!it) { toast(`El código ${cod} no está en esta recolección`, "error"); return; }
+    setEscaneados(prev => { const n = new Set(prev); n.add(it.id); return n; });
+    toast(`${it.omd} ✓`);
+  };
 
   const confirmarEvidencia = async (nuevoEstado) => {
     if (fotos.length < 2) { toast("Se requieren mínimo 2 fotos de evidencia","error"); return; }
     if (fotos.some(f=>f.rota)) { toast("Quita las fotos dañadas y vuelve a tomarlas antes de guardar","error"); return; }
-    if (nuevoEstado === "entregado" && !recibidoPor) {
+    let datosOp = null, recoleccionIds = null;
+    if (nuevoEstado === "entregado" && tipo !== "entrega") {
+      if (tipo==="recoleccion") {
+        const n = bultos==="" ? esperados : parseInt(bultos);
+        if (!(n>=0)) { toast("Indica cuántos bultos recogiste","error"); return; }
+        if (!entregadoPor.trim()) { toast("Escribe el nombre de quien entregó la mercadería","error"); return; }
+        if (esperados && n!==esperados && !comentario.trim()) { toast(`Esperabas ${esperados} bulto(s) y registras ${n}: explica la diferencia en comentarios`,"error"); return; }
+        datosOp = { bultos_recogidos:n, entregado_por:entregadoPor.trim(), ...(dni.trim() ? { dni:dni.trim() } : {}), ...(esperados && n!==esperados ? { diferencia_motivo:comentario.trim() } : {}), escaneados:escaneados.size };
+        // Si escaneó etiquetas, solo esas quedan recolectadas; si no escaneó, se toman todas las vinculadas
+        recoleccionIds = escaneados.size ? [...escaneados] : items.map(x=>x.id);
+      } else {
+        if (!estadoProducto) { toast("Indica en qué estado está el producto que retiras","error"); return; }
+        if (tipo==="inversa" && !entregadoPor.trim()) { toast("Escribe el nombre de quien entregó el producto","error"); return; }
+        if (tipo==="cambio" && !recibidoPor) { toast("Selecciona quién recibió el producto nuevo","error"); return; }
+        datosOp = { estado_producto:estadoProducto, bultos_recogidos: parseInt(bultos)||1, ...(entregadoPor.trim() ? { entregado_por:entregadoPor.trim() } : {}), ...(dni.trim() ? { dni:dni.trim() } : {}) };
+      }
+    }
+    if (nuevoEstado === "entregado" && (tipo==="entrega") && !recibidoPor) {
       toast("Selecciona quién recibió el pedido","error"); return;
     }
     if (nuevoEstado === "no_entregado" && !motivo) {
@@ -1502,14 +1579,16 @@ function DetallePedido({ pedido: p, posicionRuta, onVolver, onActualizar, onActu
       const { offline } = await guardarEvidenciaYEstado({
         pedidoId: p.id, nuevoEstado, fotosFiles: fotos,
         motivo: motivoFinal, responsable: "",
-        recibidoPor, comentario: comentario.trim(),
+        recibidoPor: tipo==="entrega" || tipo==="cambio" ? recibidoPor : entregadoPor.trim(), comentario: comentario.trim(),
+        tipoOp: tipo, datosOp, recoleccionIds,
       });
       onActualizarLocal(p.id, nuevoEstado === "entregado"
-        ? { estado:"entregado", fecha_entrega:new Date().toISOString(), recibido_por:recibidoPor, comentario_entrega:comentario.trim()||null }
+        ? { estado:"entregado", fecha_entrega:new Date().toISOString(), recibido_por: tipo==="entrega" || tipo==="cambio" ? recibidoPor : entregadoPor.trim(), comentario_entrega:comentario.trim()||null,
+            ...(datosOp ? { datos_operacion:{ ...dOp, ...datosOp } } : {}), ...((tipo==="inversa"||tipo==="cambio") ? { almacen_estado:"por_recibir" } : {}) }
         : { estado:"no_entregado", motivo_no_entrega:motivoFinal, comentario_no_entrega:comentario.trim()||null });
       toast(offline
         ? "Sin conexión: guardado en el equipo, se sincronizará al recuperar señal"
-        : (nuevoEstado==="entregado" ? "¡Pedido entregado! ✓" : "Registrado como no entregado ✓"));
+        : (nuevoEstado==="entregado" ? `¡${T.ok}! ✓` + (tipo==="recoleccion" && recoleccionIds?.length ? ` · ${recoleccionIds.length} pedido(s) marcados como recolectados` : "") : `Registrado: ${T.fail.toLowerCase()} ✓`));
       onVolver();
     } catch (err) {
       toast(err.message || "No se pudo guardar. Vuelve a tomar las fotos e intenta de nuevo.", "error");
@@ -1518,11 +1597,15 @@ function DetallePedido({ pedido: p, posicionRuta, onVolver, onActualizar, onActu
     }
   };
 
+  // Si el pedido tiene coordenadas, se navega al punto exacto; si no, por el texto de la dirección
+  const tieneCoords = p.dest_lat && p.dest_lng && !isNaN(parseFloat(p.dest_lat)) && !isNaN(parseFloat(p.dest_lng));
   const abrirGoogleMaps = () => {
+    if (tieneCoords) { window.open(`https://www.google.com/maps/dir/?api=1&destination=${p.dest_lat},${p.dest_lng}&travelmode=driving`, "_blank"); return; }
     const addr = encodeURIComponent(`${p.dest_direccion}, ${p.dest_distrito}, Lima, Perú`);
     window.open(`https://www.google.com/maps/search/?api=1&query=${addr}`, "_blank");
   };
   const abrirWaze = () => {
+    if (tieneCoords) { window.open(`https://waze.com/ul?ll=${p.dest_lat},${p.dest_lng}&navigate=yes`, "_blank"); return; }
     const addr = encodeURIComponent(`${p.dest_direccion}, ${p.dest_distrito}, Lima, Perú`);
     window.open(`https://waze.com/ul?q=${addr}&navigate=yes`, "_blank");
   };
@@ -1535,7 +1618,8 @@ function DetallePedido({ pedido: p, posicionRuta, onVolver, onActualizar, onActu
     const tel = p.dest_telefono?.replace(/\D/g,"");
     if (!tel) return;
     registrarContacto(p.id, "whatsapp");
-    window.open(`https://wa.me/51${tel}?text=Hola ${p.dest_nombre}, soy repartidor de Boaz. Estoy llegando a entregar tu pedido ${p.omd}.`,"_blank");
+    const accion = { entrega:"entregar tu pedido", recoleccion:"recoger la mercadería", inversa:"retirar el producto de tu devolución", cambio:"hacer el cambio de tu producto" }[tipo];
+    window.open(`https://wa.me/51${tel}?text=${encodeURIComponent(`Hola ${p.dest_nombre}, soy repartidor de Boaz. Estoy llegando para ${accion} (${p.omd}).`)}`,"_blank");
   };
 
   const historial = agruparHistorial(
@@ -1555,15 +1639,74 @@ function DetallePedido({ pedido: p, posicionRuta, onVolver, onActualizar, onActu
               color:C.textSec, padding:"8px 14px", borderRadius:10,
               fontSize:13, cursor:"pointer", fontWeight:600 }}>← Cancelar</button>
           <div style={{ fontSize:16, fontWeight:800, color: esEntrega?C.green:C.red }}>
-            {esEntrega ? <><Ico n="check" size={16} style={{ display:"inline-block", verticalAlign:"-3px", marginRight:6 }}/>Confirmar entrega</> : <><Ico n="alert" size={16} style={{ display:"inline-block", verticalAlign:"-3px", marginRight:6 }}/>Registrar no entrega</>}
+            {esEntrega ? <><Ico n="check" size={16} style={{ display:"inline-block", verticalAlign:"-3px", marginRight:6 }}/>{T.btnOk}</> : <><Ico n="alert" size={16} style={{ display:"inline-block", verticalAlign:"-3px", marginRight:6 }}/>{T.btnFail}</>}
           </div>
         </div>
 
-        {esEntrega && (
+        {esEntrega && tipo==="recoleccion" && (
+          <div style={{ background:C.white, borderRadius:14, padding:18, marginBottom:14, border:`1px solid #E2E8F0`, borderLeft:`4px solid ${T.color}` }}>
+            <div style={{ fontSize:11, fontWeight:700, color:C.navy, textTransform:"uppercase", marginBottom:10 }}>Bultos recogidos</div>
+            <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:12 }}>
+              <input type="number" inputMode="numeric" min="0" value={bultos} placeholder={String(esperados||0)} onChange={e=>setBultos(e.target.value)}
+                style={{ width:110, border:"1px solid #E2E8F0", borderRadius:10, padding:"12px 14px", fontSize:18, fontWeight:800, boxSizing:"border-box" }}/>
+              <span style={{ fontSize:12.5, color:C.textSec }}>{esperados ? `Esperados: ${esperados}. Déjalo vacío si coincide.` : "Cuenta los bultos que te entregan."}</span>
+            </div>
+            {items.length>0 && (<>
+              <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:8 }}>
+                <div style={{ fontSize:12, fontWeight:700, color:C.textPri }}>Etiquetas escaneadas: {escaneados.size} de {items.length}</div>
+                <button onClick={()=>setEscaneando(true)} style={{ background:T.color, color:"#fff", border:"none", borderRadius:10, padding:"8px 12px", fontSize:12, fontWeight:700, cursor:"pointer", display:"flex", alignItems:"center", gap:6 }}><Ico n="scan" size={15}/>Escanear</button>
+              </div>
+              <div style={{ maxHeight:170, overflowY:"auto", border:"1px solid #E2E8F0", borderRadius:10, marginBottom:6 }}>
+                {items.map(it => { const ok = escaneados.has(it.id); return (
+                  <button key={it.id} onClick={()=>setEscaneados(prev => { const n = new Set(prev); ok ? n.delete(it.id) : n.add(it.id); return n; })}
+                    style={{ display:"flex", width:"100%", alignItems:"center", gap:8, padding:"8px 10px", border:"none", borderBottom:"1px solid #F1F5F9", background: ok ? "#F0FDFA" : C.white, cursor:"pointer", textAlign:"left" }}>
+                    <span style={{ width:18, height:18, borderRadius:5, border:`2px solid ${ok ? T.color : "#CBD5E1"}`, background: ok ? T.color : "transparent", color:"#fff", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>{ok && <Ico n="check" size={12} sw={3}/>}</span>
+                    <b style={{ fontSize:12.5, color:C.navy }}>{it.omd}</b><span style={{ fontSize:11.5, color:C.textMut }}>{it.dest_distrito||""}</span>
+                  </button>); })}
+              </div>
+              <div style={{ fontSize:11, color:C.textMut, marginBottom:12 }}>Escanear es opcional: si no escaneas, se marcan como recolectados todos los pedidos de la lista.</div>
+            </>)}
+            <div style={{ fontSize:11, fontWeight:700, color:C.navy, textTransform:"uppercase", marginBottom:8 }}>Entregó la mercadería</div>
+            <input value={entregadoPor} onChange={e=>setEntregadoPor(e.target.value)} placeholder="Nombre de la persona del almacén"
+              style={{ width:"100%", border:"1px solid #E2E8F0", borderRadius:10, padding:"10px 14px", fontSize:13, boxSizing:"border-box", marginBottom:8 }}/>
+            <input value={dni} onChange={e=>setDni(e.target.value.replace(/\D/g,"").slice(0,12))} inputMode="numeric" placeholder="DNI (opcional)"
+              style={{ width:"100%", border:"1px solid #E2E8F0", borderRadius:10, padding:"10px 14px", fontSize:13, boxSizing:"border-box", marginBottom:12 }}/>
+            <div style={{ fontSize:11, fontWeight:700, color:C.navy, textTransform:"uppercase", marginBottom:8 }}>Comentarios{esperados && bultos!=="" && parseInt(bultos)!==esperados ? " (obligatorio: explica la diferencia)" : " (opcional)"}</div>
+            <textarea value={comentario} onChange={e=>setComentario(e.target.value)} rows={2} placeholder="Ej. faltó 1 caja, la enviarán mañana"
+              style={{ width:"100%", border:"1px solid #E2E8F0", borderRadius:10, padding:"10px 14px", fontSize:13, boxSizing:"border-box", resize:"vertical", fontFamily:"inherit" }}/>
+            {escaneando && <EscanerPedido onDetectado={(t)=>{ marcarEscaneo(t); }} onCerrar={()=>setEscaneando(false)} toast={toast}/>}
+          </div>
+        )}
+
+        {esEntrega && (tipo==="inversa" || tipo==="cambio") && (
+          <div style={{ background:C.white, borderRadius:14, padding:18, marginBottom:14, border:`1px solid #E2E8F0`, borderLeft:`4px solid ${T.color}` }}>
+            <div style={{ fontSize:11, fontWeight:700, color:C.navy, textTransform:"uppercase", marginBottom:4 }}>{tipo==="cambio" ? "Producto que retiras (anterior)" : "Producto que retiras"}</div>
+            {dOp.producto_retiro && <div style={{ fontSize:13, color:C.textPri, fontWeight:600, marginBottom:10 }}>{dOp.producto_retiro}</div>}
+            <div style={{ fontSize:11, fontWeight:700, color:C.navy, textTransform:"uppercase", marginBottom:8, marginTop:6 }}>¿En qué estado está?</div>
+            <div style={{ display:"flex", flexDirection:"column", gap:6, marginBottom:12 }}>
+              {ESTADOS_PRODUCTO.map(op => { const on = estadoProducto===op; return (
+                <button key={op} onClick={()=>setEstadoProducto(op)} style={{ textAlign:"left", padding:"10px 12px", borderRadius:10, fontSize:13, fontWeight:600, cursor:"pointer",
+                  border: on ? `2px solid ${T.color}` : "1px solid #E2E8F0", background: on ? T.bg : C.white, color: on ? T.color : C.textPri }}>{op}</button>); })}
+            </div>
+            <div style={{ display:"flex", gap:8, marginBottom:8 }}>
+              <input value={entregadoPor} onChange={e=>setEntregadoPor(e.target.value)} placeholder={tipo==="cambio" ? "Quién entregó el anterior (opcional)" : "Quién te entregó el producto"}
+                style={{ flex:2, minWidth:0, border:"1px solid #E2E8F0", borderRadius:10, padding:"10px 12px", fontSize:13, boxSizing:"border-box" }}/>
+              <input value={bultos} onChange={e=>setBultos(e.target.value)} type="number" min="1" inputMode="numeric" placeholder="Bultos: 1"
+                style={{ flex:1, minWidth:0, border:"1px solid #E2E8F0", borderRadius:10, padding:"10px 12px", fontSize:13, boxSizing:"border-box" }}/>
+            </div>
+            <input value={dni} onChange={e=>setDni(e.target.value.replace(/\D/g,"").slice(0,12))} inputMode="numeric" placeholder="DNI de quien entrega (opcional)"
+              style={{ width:"100%", border:"1px solid #E2E8F0", borderRadius:10, padding:"10px 14px", fontSize:13, boxSizing:"border-box" }}/>
+            {tipo==="inversa" && <textarea value={comentario} onChange={e=>setComentario(e.target.value)} rows={2} placeholder="Comentarios (opcional)"
+              style={{ width:"100%", border:"1px solid #E2E8F0", borderRadius:10, padding:"10px 14px", fontSize:13, boxSizing:"border-box", resize:"vertical", fontFamily:"inherit", marginTop:8 }}/>}
+            <div style={{ fontSize:11.5, color:C.textMut, marginTop:8 }}>Lo retirado queda «por recibir» en el almacén Boaz.</div>
+          </div>
+        )}
+
+        {esEntrega && (tipo==="entrega" || tipo==="cambio") && (
           <div style={{ background:C.white, borderRadius:14, padding:18,
             marginBottom:14, border:`1px solid #E2E8F0` }}>
             <div style={{ fontSize:11, fontWeight:700, color:C.navy, textTransform:"uppercase",
-              marginBottom:10 }}>Recibido por</div>
+              marginBottom:10 }}>{tipo==="cambio" ? "Recibió el producto nuevo" : "Recibido por"}</div>
             <div style={{ display:"flex", flexWrap:"wrap", gap:8, marginBottom:14 }}>
               {["Titular","Conserje","Familiar"].map(r=>(
                 <button key={r} onClick={()=>setRecibidoPor(r)}
@@ -1597,7 +1740,7 @@ function DetallePedido({ pedido: p, posicionRuta, onVolver, onActualizar, onActu
                 padding:"12px 14px", fontSize:13, color:C.textPri, marginBottom:10,
                 boxSizing:"border-box" }}>
               <option value="">— Selecciona un motivo —</option>
-              {MOTIVOS_NO_ENTREGA.map(m=><option key={m} value={m}>{m}</option>)}
+              {(MOTIVOS_POR_TIPO[tipo] || MOTIVOS_NO_ENTREGA).map(m=><option key={m} value={m}>{m}</option>)}
             </select>
             {motivo==="Otro" && (
               <input placeholder="Detalla el motivo..."
@@ -1611,7 +1754,7 @@ function DetallePedido({ pedido: p, posicionRuta, onVolver, onActualizar, onActu
         <div style={{ background:C.white, borderRadius:14, padding:18,
           marginBottom:14, border:`1px solid #E2E8F0` }}>
           <CapturaFotos fotos={fotos} setFotos={setFotos} minimo={2}
-            label={esEntrega ? "Fotos de entrega" : "Fotos de evidencia"} />
+            label={esEntrega ? (tipo==="recoleccion" ? "Fotos de los bultos recogidos" : tipo==="inversa" ? "Fotos del producto retirado" : tipo==="cambio" ? "Fotos del cambio (producto nuevo y anterior)" : "Fotos de entrega") : "Fotos de evidencia"} />
 
           {!esEntrega && (
             <div style={{ marginTop:14, paddingTop:14, borderTop:"1px solid #F1F5F9" }}>
@@ -1634,7 +1777,7 @@ function DetallePedido({ pedido: p, posicionRuta, onVolver, onActualizar, onActu
               : `linear-gradient(135deg,${C.red},#B91C1C)`,
             color:C.white, border:"none", padding:16, borderRadius:12,
             fontSize:15, fontWeight:800, cursor: guardando?"default":"pointer" }}>
-          {guardando ? "Guardando..." : (esEntrega ? "Confirmar entrega" : "Confirmar no entrega")}
+          {guardando ? "Guardando..." : (esEntrega ? T.btnOk : `Confirmar: ${T.fail.toLowerCase()}`)}
         </button>
       </div>
     );
@@ -1653,18 +1796,21 @@ function DetallePedido({ pedido: p, posicionRuta, onVolver, onActualizar, onActu
           {p.cliente_referencia && (
             <div style={{ fontSize:11, color:C.textMut, marginBottom:2 }}>N° Orden: {p.cliente_referencia}</div>
           )}
+          <div style={{ display:"flex", gap:6, alignItems:"center", flexWrap:"wrap" }}>
+          <EtiquetaTipo p={p} size={11}/>
           <span style={{ fontSize:11, padding:"2px 10px", borderRadius:20, fontWeight:700,
             background:ESTADOS[p.estado]?.bg, color:ESTADOS[p.estado]?.color }}>
-            {ESTADOS[p.estado]?.label}
+            {etiquetaEstado(p)}
           </span>
+          </div>
         </div>
       </div>
 
       <div style={{ background:C.white, borderRadius:14, padding:18,
         marginBottom:12, border:`1px solid #E2E8F0`,
-        borderLeft:`4px solid ${C.gold}` }}>
+        borderLeft:`4px solid ${tipo==="entrega" ? C.gold : T.color}` }}>
         <div style={{ fontSize:11, fontWeight:700, color:C.navy, textTransform:"uppercase",
-          letterSpacing:"0.8px", marginBottom:12 }}><Ico n="package" size={15} style={{ display:"inline-block", verticalAlign:"-3px", marginRight:6 }}/>Destinatario</div>
+          letterSpacing:"0.8px", marginBottom:12 }}><Ico n={T.icon} size={15} style={{ display:"inline-block", verticalAlign:"-3px", marginRight:6 }}/>{tipo==="recoleccion" ? "Punto de recolección" : tipo==="inversa" ? "Retirar donde" : tipo==="cambio" ? "Cliente del cambio" : "Destinatario"}</div>
         <div style={{ fontSize:16, fontWeight:800, color:C.textPri, marginBottom:4 }}>
           {p.dest_nombre}
         </div>
@@ -1714,7 +1860,18 @@ function DetallePedido({ pedido: p, posicionRuta, onVolver, onActualizar, onActu
       <div style={{ background:C.white, borderRadius:14, padding:18,
         marginBottom:12, border:`1px solid #E2E8F0` }}>
         <div style={{ fontSize:11, fontWeight:700, color:C.navy, textTransform:"uppercase",
-          letterSpacing:"0.8px", marginBottom:12 }}><Ico n="filetext" size={15} style={{ display:"inline-block", verticalAlign:"-3px", marginRight:6 }}/>Paquete</div>
+          letterSpacing:"0.8px", marginBottom:12 }}><Ico n="filetext" size={15} style={{ display:"inline-block", verticalAlign:"-3px", marginRight:6 }}/>{tipo==="entrega" ? "Paquete" : `${T.label} · ${T.cod}`}</div>
+        {tipo==="recoleccion" && (
+          <div style={{ background:T.bg, borderRadius:10, padding:"10px 12px", marginBottom:12, fontSize:13, color:C.textPri }}>
+            <b>Recoger {esperados || "los"} bulto(s)</b>{items.length ? ` · ${items.length} pedido(s) de entrega vinculados` : ""}
+            {p.descripcion && <div style={{ fontSize:12, color:C.textSec, marginTop:4 }}>{p.descripcion}</div>}
+          </div>)}
+        {(tipo==="inversa" || tipo==="cambio") && (
+          <div style={{ background:T.bg, borderRadius:10, padding:"10px 12px", marginBottom:12, fontSize:13, color:C.textPri }}>
+            {tipo==="cambio" && p.descripcion && <div style={{ marginBottom:4 }}>Entregar: <b>{p.descripcion}</b></div>}
+            <div>Retirar: <b>{dOp.producto_retiro || "producto indicado por el cliente"}</b>{dOp.bultos_esperados>1 ? ` (${dOp.bultos_esperados} bultos)` : ""}</div>
+            {dOp.motivo_devolucion && <div style={{ fontSize:12, color:C.textSec, marginTop:4 }}>Motivo: {dOp.motivo_devolucion}</div>}
+          </div>)}
         <div>
           <div style={{ fontSize:10, color:C.textMut, textTransform:"uppercase" }}>Peso</div>
           <div style={{ fontSize:14, fontWeight:600, color:C.textPri }}>{p.peso_kg?p.peso_kg+" kg":"—"}</div>
@@ -1735,7 +1892,7 @@ function DetallePedido({ pedido: p, posicionRuta, onVolver, onActualizar, onActu
           <div style={{ marginTop:14, background:"#FEF2F2",
             border:"2px solid #FECACA", borderRadius:10, padding:"12px 14px" }}>
             <div style={{ fontSize:12, fontWeight:700, color:C.red, marginBottom:2 }}>
-              <Ico n="alert" size={15} style={{ display:"inline-block", verticalAlign:"-3px", marginRight:6 }}/>NO ENTREGADO
+              <Ico n="alert" size={15} style={{ display:"inline-block", verticalAlign:"-3px", marginRight:6 }}/>{T.fail.toUpperCase()}
             </div>
             <div style={{ fontSize:13, color:"#991B1B" }}>{p.motivo_no_entrega}</div>
             {p.comentario_no_entrega && (
@@ -1747,7 +1904,7 @@ function DetallePedido({ pedido: p, posicionRuta, onVolver, onActualizar, onActu
           <div style={{ marginTop:14, background:"#ECFDF5",
             border:"2px solid #A7F3D0", borderRadius:10, padding:"12px 14px" }}>
             <div style={{ fontSize:12, fontWeight:700, color:C.green, marginBottom:2 }}>
-              <Ico n="check" size={15} style={{ display:"inline-block", verticalAlign:"-3px", marginRight:6 }}/>RECIBIDO POR: {p.recibido_por?.toUpperCase()}
+              <Ico n="check" size={15} style={{ display:"inline-block", verticalAlign:"-3px", marginRight:6 }}/>{tipo==="entrega" || tipo==="cambio" ? "RECIBIDO POR" : `${T.ok.toUpperCase()} · ENTREGÓ`}: {p.recibido_por?.toUpperCase()}
             </div>
             {p.comentario_entrega && (
               <div style={{ fontSize:13, color:"#065F46" }}>{p.comentario_entrega}</div>
@@ -1764,17 +1921,17 @@ function DetallePedido({ pedido: p, posicionRuta, onVolver, onActualizar, onActu
         <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
           {p.estado==="en_ruta" && (
             <>
-              <button onClick={()=>{ setFotos([]); setRecibidoPor(""); setComentario(""); setVista("entrega"); }}
+              <button onClick={()=>{ setFotos([]); setRecibidoPor(""); setComentario(""); setEntregadoPor(""); setDni(""); setEstadoProducto(""); setBultos(""); setVista("entrega"); }}
                 style={{ background:`linear-gradient(135deg,${C.green},#059669)`,
                   color:C.white, border:"none", padding:16, borderRadius:12,
                   fontSize:15, fontWeight:800, cursor:"pointer" }}>
-                <Ico n="check" size={15} style={{ display:"inline-block", verticalAlign:"-3px", marginRight:6 }}/>Marcar entregado
+                <Ico n="check" size={15} style={{ display:"inline-block", verticalAlign:"-3px", marginRight:6 }}/>{T.btnOk}
               </button>
               <button onClick={()=>{ setFotos([]); setMotivo(""); setDetalleOtro(""); setComentario(""); setVista("no_entrega"); }}
                 style={{ background:`linear-gradient(135deg,${C.red},#B91C1C)`,
                   color:C.white, border:"none", padding:16, borderRadius:12,
                   fontSize:15, fontWeight:800, cursor:"pointer" }}>
-                <Ico n="alert" size={15} style={{ display:"inline-block", verticalAlign:"-3px", marginRight:6 }}/>No entregado
+                <Ico n="alert" size={15} style={{ display:"inline-block", verticalAlign:"-3px", marginRight:6 }}/>{T.btnFail}
               </button>
             </>
           )}
@@ -1786,7 +1943,7 @@ function DetallePedido({ pedido: p, posicionRuta, onVolver, onActualizar, onActu
                 Todavía no puedes gestionar este pedido
               </div>
               <div style={{ fontSize:12, color:"#92400E" }}>
-                Primero inicia tu ruta desde la pantalla de Inicio para poder marcarlo como entregado o no entregado.
+                Primero inicia tu ruta desde la pantalla de Inicio para poder registrar {tipo==="entrega" ? "la entrega" : tipo==="recoleccion" ? "la recolección" : tipo==="inversa" ? "el retiro" : "el cambio"}.
               </div>
             </div>
           )}

@@ -1,6 +1,6 @@
 // BOAZ ERP — módulo "reportes" (parte de BoazERP; ver src/BoazERP.jsx)
 import { useState, useEffect, useCallback, useRef, useMemo, Fragment } from "react";
-import { alfa, Ayuda, B, BtnPri, BtnSec, CARD, Ico, Kpi, Tabs, fmt, inp, lbl, sb } from "./base.jsx";
+import { alfa, Ayuda, B, BtnPri, BtnSec, CARD, Ico, Kpi, Tabs, ZONAS_LIMA, ZONAS_VIGENCIA, fmt, inp, lbl, sb } from "./base.jsx";
 import { ModalTarifarioCliente, ModalTarifarioEstandar, ModalTarifarioVehiculo, ModalTarifarioVehiculoEstandar, ModalTarifarioViaje, modalidadesDe } from "./clientes.jsx";
 import { TIPOS_SERVICIO } from "./ventas.jsx";
 
@@ -617,11 +617,8 @@ export function ModalTipoServicio({ lineaNegocioId, lineasNegocio, onClose, onSa
 }
 
 export function Configuracion({ onRefresh, toast }) {
-  const ZONAS = {
-    urbano: ["Lima","Barranco","Breña","Chorrillos","El Agustino","Jesús María","La Victoria","Lince","Magdalena del Mar","Miraflores","Pueblo Libre","Rímac","San Borja","San Isidro","San Luis","San Miguel","Santiago de Surco","Surquillo"],
-    semi_urbano: ["Callao","Bellavista","Carmen de la Legua Reynoso","La Perla","La Punta","Ate","Independencia","La Molina","Los Olivos","San Juan de Lurigancho","San Juan de Miraflores","San Martín de Porres","Santa Anita","Villa El Salvador","Villa María del Triunfo"],
-    periferico: ["Comas","Ventanilla","Mi Perú","Ancón","Carabayllo","Chaclacayo","Cieneguilla","Lurigancho-Chosica","Lurín","Pachacámac","Puente Piedra"],
-  };
+  const ZONAS = ZONAS_LIMA;   // lista oficial (base.jsx)
+
 
   return (
     <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14 }}>
@@ -655,6 +652,7 @@ export function Configuracion({ onRefresh, toast }) {
         borderRadius:12, padding:20, boxShadow:"0 1px 2px #0D1E3D0D", gridColumn:"span 2" }}>
         <div style={{ fontSize:14, fontWeight:800, color:B.navy, marginBottom:16,
           paddingBottom:8, borderBottom:`2px solid ${B.gold}` }}>Zonas de cobertura</div>
+        <div style={{ fontSize:12, color:B.textSec, marginBottom:14 }}>Vigentes desde el {fmt.fecha(ZONAS_VIGENCIA)}: <b>Lima</b> y <b>Rímac</b> pasaron de Urbano a Semi Urbano. Los pedidos registrados antes de esa fecha conservan su ámbito y su tarifa.</div>
         {Object.entries(ZONAS).map(([ambito,distritos])=>(
           <div key={ambito} style={{ marginBottom:16 }}>
             <div style={{ fontSize:11, fontWeight:700, color:B.navy, textTransform:"capitalize",

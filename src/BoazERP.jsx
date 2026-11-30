@@ -12,6 +12,7 @@ import { Gastos, Planilla } from "./erp/costos.jsx";
 import { Inventario } from "./erp/inventario.jsx";
 import { ConfiguracionGeneral, Reportes } from "./erp/reportes.jsx";
 import { PrimerosPasos } from "./erp/ayuda.jsx";
+import { Retornos } from "./erp/retornos.jsx";
 
 export function Login({ onLogin }) {
   const [email, setEmail] = useState("");
@@ -240,6 +241,7 @@ export default function BoazERP() {
     { id:"repartidores", icon:"bike",      label:"Repartidores" },
     { id:"unidades",     icon:"truck",     label:"Flota" },
     { id:"incidencias",  icon:"alert",     label:"Incidencias", badge: incAbiertasNav || null },
+    { id:"retornos",     icon:"undo",      label:"Retornos", badge: pedidos.filter(p=>(p.tipo_operacion==="inversa"||p.tipo_operacion==="cambio") && (p.almacen_estado==="por_recibir" || (!p.almacen_estado && p.estado==="entregado"))).length || null },
     { section:"ALMACÉN" },
     { id:"inventario",   icon:"warehouse", label:"Inventario" },
     { section:"COMERCIAL" },
@@ -499,6 +501,7 @@ if (verificando) {
               {seccionOk && seccion==="liquidacion-clientes" && <LiquidacionClientes pedidos={pedidos} empresas={empresas} unidades={unidades} asignacionesUnidad={asignacionesUnidad} diasServicio={diasServicio} tarifarioVehiculoEstandar={tarifarioVehiculoEstandar} recargoFeriadoPct={recargoFeriadoPct} toast={showToast} onRefresh={cargarSilencioso} onIr={setSeccion}/>}
               {seccionOk && seccion==="facturacion"   && <Facturacion empresas={empresas} pedidos={pedidos} tiposServicio={tiposServicio} usuario={usuario} toast={showToast}/>}
               {seccionOk && seccion==="servicios"     && <ServiciosCliente empresas={empresas} repartidores={repartidores} unidades={unidades} tarifasViajeCliente={tarifasViajeCliente} tarifarioViajeEstandar={tarifarioViajeEstandar} usuario={usuario} toast={showToast}/>}
+              {seccionOk && seccion==="retornos"      && <Retornos pedidos={pedidos} empresas={empresas} onRefresh={cargarSilencioso} toast={showToast}/>}
               {seccionOk && seccion==="incidencias"   && <Incidencias pedidos={pedidos} empresas={empresas} repartidores={repartidores} usuario={usuario} toast={showToast}/>}
               {seccionOk && seccion==="usuarios"      && <UsuariosAuditoria usuario={usuario} navModulos={modulosLista} onPermisosCambio={cargarPermisos} toast={showToast}/>}
               {seccionOk && seccion==="cobranza"      && <Cobranza pedidos={pedidos} empresas={empresas} repartidores={repartidores} onRefresh={cargarSilencioso} toast={showToast}/>}

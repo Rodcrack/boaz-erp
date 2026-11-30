@@ -24,6 +24,9 @@ const ICONOS = {
   search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   van:'<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
   xcircle:'<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+  warehouse:'<path d="M22 8.35V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.35A2 2 0 0 1 3.26 6.5l8-3.2a2 2 0 0 1 1.48 0l8 3.2A2 2 0 0 1 22 8.35Z"/><path d="M6 18h12"/><path d="M6 14h12"/><rect width="12" height="12" x="6" y="10"/>',
+  undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/>',
+  swap:'<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>'
 };
 function Ico({ n, size=18, color="currentColor", sw=1.8, style }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={sw}
@@ -40,6 +43,38 @@ const ESTADOS = {
 };
 
 const TIMELINE = ["sin_asignar","asignado","en_ruta","entregado"];
+
+// Tipos de operación: cada uno cuenta su propia historia (y tiene su prefijo de código)
+const TIPOS = {
+  entrega:     { label:"Entrega",           persona:"Destinatario",      fechaFin:"Fecha de entrega",
+                 textos:{} },
+  recoleccion: { label:"Recolección",       persona:"Punto de recolección", fechaFin:"Fecha de recolección",
+                 textos:{ sin_asignar:["Programada","La recolección está programada."], asignado:["Asignada","Un conductor fue asignado para recoger la mercadería."], en_ruta:["En camino","El conductor va camino al punto de recolección."], entregado:["Recolectado","La mercadería fue recogida y ya está en manos de Boaz."], no_entregado:["No recolectado","No se pudo recoger la mercadería. Coordinaremos una nueva visita."] } },
+  inversa:     { label:"Logística inversa", persona:"Retiro en",         fechaFin:"Fecha de retiro",
+                 textos:{ sin_asignar:["Solicitado","Tu devolución fue registrada."], asignado:["Asignado","Un conductor pasará a retirar el producto."], en_ruta:["En camino","El conductor está en camino para retirar tu producto."], entregado:["Retirado","Retiramos el producto. Va camino a nuestro almacén."], no_entregado:["No retirado","No pudimos retirar el producto. Nos pondremos en contacto contigo."] } },
+  cambio:      { label:"Cambio",            persona:"Cliente",           fechaFin:"Fecha del cambio",
+                 textos:{ sin_asignar:["Solicitado","Tu cambio fue registrado."], asignado:["Asignado","Un conductor llevará el producto nuevo y retirará el anterior."], en_ruta:["En camino","El conductor está en camino con tu producto nuevo."], entregado:["Cambio realizado","Entregamos el producto nuevo y retiramos el anterior."], no_entregado:["Cambio no realizado","No pudimos completar el cambio. Nos pondremos en contacto contigo."] } },
+};
+const ALMACEN = {
+  por_recibir: ["Camino al almacén","El producto retirado va camino al almacén Boaz.","warehouse","#0EA5E9"],
+  en_almacen:  ["En almacén Boaz","El producto está en el almacén Boaz, listo para devolverse al remitente.","warehouse","#0EA5E9"],
+  devuelto:    ["Devuelto al remitente","El producto fue devuelto a la tienda o empresa remitente.","check","#10B981"],
+};
+// Pasos de la línea de tiempo según el tipo
+function pasosDe(p) {
+  const tipo = TIPOS[p.tipo_operacion] ? p.tipo_operacion : "entrega";
+  const T = TIPOS[tipo]; const lab = (k) => (T.textos[k] || [ESTADOS[k].label])[0];
+  const orden = ["sin_asignar","asignado","en_ruta","entregado"];
+  const idx = orden.indexOf(p.estado);
+  const pasos = orden.map((k,i) => ({ k, label:lab(k), done: idx>=i }));
+  if (tipo==="entrega" && p.recolectado_at) pasos.splice(1, 0, { k:"recolectado", label:"Recogido", done:true });
+  if (tipo==="inversa" || tipo==="cambio") {
+    const a = p.almacen_estado;
+    pasos.push({ k:"en_almacen", label:"En almacén", done: a==="en_almacen" || a==="devuelto" });
+    pasos.push({ k:"devuelto", label:"Devuelto", done: a==="devuelto" });
+  }
+  return pasos;
+}
 
 const fmt = {
   fecha: (d) => {
@@ -91,7 +126,10 @@ export default function BoazTracking() {
     const limpio = valorEntrada.toUpperCase().replace(/\s+/g,"");
     const soloDigitos = limpio.replace(/^BZ-?/,"");
 
-    const candidatos = [
+    // Recolección (RC), logística inversa (LI) y cambio (CB) tienen su propio prefijo
+    const mPref = limpio.match(/^(RC|LI|CB)-?(\d+)$/);
+    const otros = mPref ? [mPref[1] + mPref[2], mPref[1] + mPref[2].padStart(10,"0")] : [];
+    const candidatos = [...otros,
       limpio,                              // tal cual lo pegó (nuevo formato: BZ + 10 dígitos)
       "BZ" + soloDigitos,                  // por si escribió solo los dígitos
       "BZ" + soloDigitos.padStart(10,"0"), // por si le faltan ceros a la izquierda
@@ -110,8 +148,18 @@ export default function BoazTracking() {
     setBuscando(false);
   };
 
-  const estadoActual = pedido ? (ESTADOS[pedido.estado] || ESTADOS.sin_asignar) : null;
-  const idxActual = pedido ? TIMELINE.indexOf(pedido.estado) : -1;
+  const tipoP = pedido && TIPOS[pedido.tipo_operacion] ? pedido.tipo_operacion : "entrega";
+  const TP = TIPOS[tipoP];
+  const estadoActual = (() => {
+    if (!pedido) return null;
+    const base = ESTADOS[pedido.estado] || ESTADOS.sin_asignar;
+    const al = (tipoP==="inversa" || tipoP==="cambio") && pedido.estado==="entregado" && ALMACEN[pedido.almacen_estado];
+    if (al) return { label:al[0], desc:al[1], icon:al[2], color:al[3] };
+    const t = TP.textos[pedido.estado];
+    return t ? { ...base, label:t[0], desc:t[1] } : base;
+  })();
+  const pasos = pedido ? pasosDe(pedido) : [];
+  const idxActual = pasos.reduce((m,p,i) => p.done ? i : m, -1);
   const esFinal = pedido?.estado === "no_entregado";
   const todasLasFotos = pedido ? agruparHistorial(pedido.historial||[]).filter(h=>h.esFotoGrupo).flatMap(h=>h.urls) : [];
 
@@ -217,7 +265,7 @@ export default function BoazTracking() {
                   </div>
                 </div>
                 <div style={{ marginLeft:"auto", textAlign:"right" }}>
-                  <div style={{ fontSize:11, color:"#8FA3BA" }}>Tracking Boaz</div>
+                  <div style={{ fontSize:11, color:"#8FA3BA" }}>{tipoP==="entrega" ? "Tracking Boaz" : TP.label}</div>
                   <div style={{ fontSize:20, fontWeight:900, color:"#F5A623",
                     letterSpacing:"1px" }}>{pedido.omd}</div>
                 </div>
@@ -228,21 +276,18 @@ export default function BoazTracking() {
                 <div style={{ padding:"24px", borderBottom:"1px solid #1E3560" }}>
                   <div style={{ display:"flex", alignItems:"flex-start", position:"relative" }}>
                     {/* Línea de fondo */}
-                    <div style={{ position:"absolute", top:14, left:14, right:14, height:3,
+                    <div style={{ position:"absolute", top:14, left:`${50/pasos.length}%`, right:`${50/pasos.length}%`, height:3,
                       background:"#1E3560", zIndex:0 }}/>
                     {/* Línea progreso */}
-                    <div style={{ position:"absolute", top:14, left:14, height:3,
+                    <div style={{ position:"absolute", top:14, left:`${50/pasos.length}%`, height:3,
                       background:"#F5A623", zIndex:1, transition:"width 0.5s",
-                      width: idxActual<0?"0%":
-                             idxActual===0?"0%":
-                             idxActual===1?"33%":
-                             idxActual===2?"66%":"100%" }}/>
-                    {TIMELINE.map((t,i) => {
-                      const e = ESTADOS[t];
-                      const done = idxActual >= i;
+                      width: idxActual<=0 ? "0%" : `${idxActual*100/pasos.length}%` }}/>
+                    {pasos.map((paso,i) => {
+                      const e = { label:paso.label };
+                      const done = paso.done;
                       const active = idxActual === i;
                       return (
-                        <div key={t} style={{ flex:1, textAlign:"center", position:"relative", zIndex:2 }}>
+                        <div key={paso.k} style={{ flex:1, textAlign:"center", position:"relative", zIndex:2 }}>
                           <div style={{ width:28, height:28, borderRadius:"50%",
                             background: done?"#F5A623":"#1E3560",
                             border:`3px solid ${done?"#F5A623":"#1E3560"}`,
@@ -266,9 +311,9 @@ export default function BoazTracking() {
                 display:"grid", gridTemplateColumns:"1fr 1fr", gap:20 }}>
                 <div>
                   <div style={{ fontSize:11, color:"#8FA3BA", textTransform:"uppercase",
-                    letterSpacing:"0.8px", marginBottom:12, fontWeight:700 }}>Tu pedido</div>
+                    letterSpacing:"0.8px", marginBottom:12, fontWeight:700 }}>{tipoP==="entrega" ? "Tu pedido" : `Tu ${TP.label.toLowerCase()}`}</div>
                   {[
-                    ["Destinatario", pedido.dest_nombre],
+                    [TP.persona, pedido.dest_nombre],
                     ["Dirección", pedido.dest_direccion],
                     ["Distrito", pedido.dest_distrito||"—"],
                     ["Referencia", pedido.dest_referencia||"—"],
@@ -286,7 +331,9 @@ export default function BoazTracking() {
                     ["N° de orden", pedido.cliente_referencia||"—"],
                     ["Peso", pedido.peso_kg?pedido.peso_kg+" kg":"—"],
                     ["Fecha programada", fmt.fecha(pedido.fecha_programada)],
-                    ["Fecha entrega", (pedido.estado==="entregado" && pedido.fecha_entrega)?fmt.fecha(pedido.fecha_entrega)+" "+fmt.hora(pedido.fecha_entrega):"Pendiente"],
+                    [TP.fechaFin, (pedido.estado==="entregado" && pedido.fecha_entrega)?fmt.fecha(pedido.fecha_entrega)+" "+fmt.hora(pedido.fecha_entrega):"Pendiente"],
+                    ...(tipoP==="entrega" && pedido.recolectado_at ? [["Recogido del remitente", fmt.fecha(pedido.recolectado_at)+" "+fmt.hora(pedido.recolectado_at)]] : []),
+                    ...(pedido.almacen_devuelto_at ? [["Devuelto al remitente", fmt.fecha(pedido.almacen_devuelto_at)]] : []),
                     ["Cobro en destino", pedido.cobro_destino?`S/ ${pedido.monto_cobrar}`:"No aplica"],
                   ].map(([k,v])=>(
                     <div key={k} style={{ marginBottom:10 }}>

@@ -15,10 +15,10 @@ const TARIFAS = {
   periferico:  { XS:15, S:18, M:22 },
 };
 
-// ── ZONAS ───────────────────────────────────────────────────
+// ── ZONAS (vigentes desde el 30/11/2026: Lima y Rímac pasan a Semi Urbano) ──
 const ZONAS = {
-  urbano: ["lima","barranco","breña","chorrillos","el agustino","jesús maría","la victoria","lince","magdalena del mar","miraflores","pueblo libre","rímac","san borja","san isidro","san luis","san miguel","santiago de surco","surquillo"],
-  semi_urbano: ["callao","bellavista","carmen de la legua reynoso","la perla","la punta","ate","independencia","la molina","los olivos","san juan de lurigancho","san juan de miraflores","san martín de porres","santa anita","villa el salvador","villa maría del triunfo"],
+  urbano: ["barranco","breña","chorrillos","el agustino","jesús maría","la victoria","lince","magdalena del mar","miraflores","pueblo libre","san borja","san isidro","san luis","san miguel","santiago de surco","surquillo"],
+  semi_urbano: ["lima","rímac","callao","bellavista","carmen de la legua reynoso","la perla","la punta","ate","independencia","la molina","los olivos","san juan de lurigancho","san juan de miraflores","san martín de porres","santa anita","villa el salvador","villa maría del triunfo"],
   periferico: ["comas","ventanilla","mi perú","ancón","carabayllo","chaclacayo","cieneguilla","lurigancho-chosica","lurín","pachacámac","puente piedra"],
 };
 
@@ -28,11 +28,14 @@ const ZONAS = {
  * Detecta el ámbito según el distrito
  */
 export function detectarAmbito(distrito) {
-  const d = distrito.toLowerCase().trim();
-  if (ZONAS.urbano.some(z => d.includes(z))) return "urbano";
-  if (ZONAS.semi_urbano.some(z => d.includes(z))) return "semi_urbano";
-  if (ZONAS.periferico.some(z => d.includes(z))) return "periferico";
-  return "semi_urbano"; // default
+  const norm = (t) => String(t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ").trim();
+  const d = norm(distrito);
+  // Primero coincidencia exacta (evita que "San Juan de Miraflores" se lea como "Miraflores")
+  for (const a of ["urbano","semi_urbano","periferico"]) if (ZONAS[a].some(z => norm(z) === d)) return a;
+  // Luego por texto contenido, probando primero los nombres más largos
+  const todos = Object.entries(ZONAS).flatMap(([a, zs]) => zs.map(z => [a, norm(z)])).sort((x, y) => y[1].length - x[1].length);
+  const hit = todos.find(([, z]) => d.includes(z));
+  return hit ? hit[0] : "semi_urbano"; // default
 }
 
 /**

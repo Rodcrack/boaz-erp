@@ -576,6 +576,7 @@ export function PanelCobroCliente({ empresa, tarifariosCliente=[], tarifarioVehi
                 )}
               </div>);
           })}
+          <TarifasPorTipo empresa={e} toast={toast} onSaved={onSaved}/>
           <div style={{ fontSize:12, color:B.textMut, padding:"2px 4px", lineHeight:1.5 }}>
             Un cliente puede tener varias modalidades (por ejemplo, entregas por pedido y además una unidad por día). Desmarcar una modalidad no borra sus tarifas; solo deja de sumarse en la pre-facturación.
           </div>
@@ -583,6 +584,38 @@ export function PanelCobroCliente({ empresa, tarifariosCliente=[], tarifarioVehi
       </div>
     </div>
   );
+}
+
+// Tarifas de recolección, logística inversa y cambio (se aplican al crear esos pedidos)
+function TarifasPorTipo({ empresa:e, toast, onSaved }) {
+  const [v, setV] = useState({ tarifa_recoleccion: e.tarifa_recoleccion ?? "", recargo_inversa_pct: e.recargo_inversa_pct ?? "", recargo_cambio_pct: e.recargo_cambio_pct ?? "" });
+  const [guardando, setGuardando] = useState(false);
+  const cambiado = ["tarifa_recoleccion","recargo_inversa_pct","recargo_cambio_pct"].some(k => String(v[k]??"") !== String(e[k]??""));
+  const guardar = async () => {
+    setGuardando(true);
+    const num = (x) => x==="" || x==null ? null : (parseFloat(x)||0);
+    const { error } = await sb.from("empresas").update({ tarifa_recoleccion:num(v.tarifa_recoleccion), recargo_inversa_pct:num(v.recargo_inversa_pct), recargo_cambio_pct:num(v.recargo_cambio_pct) }).eq("id", e.id);
+    setGuardando(false);
+    if (error) { toast(/column/i.test(error.message) ? "Falta ejecutar tipos_operacion_boaz.sql en Supabase" : "Error: "+error.message, "error"); return; }
+    toast("Tarifas por tipo de operación guardadas ✓"); onSaved && onSaved();
+  };
+  const campo = (k, etiqueta, sufijo, ayuda) => (
+    <div style={{ flex:"1 1 150px", minWidth:0 }}>
+      <label style={{ ...lbl, fontSize:11.5 }}>{etiqueta}</label>
+      <div style={{ display:"flex", alignItems:"center", gap:6 }}><input type="number" min="0" step="0.01" style={{ ...inp, background:B.white }} value={v[k]} onChange={ev=>setV(x=>({ ...x, [k]:ev.target.value }))}/><span style={{ fontSize:12, color:B.textMut, whiteSpace:"nowrap" }}>{sufijo}</span></div>
+      <div style={{ fontSize:11, color:B.textMut, marginTop:3 }}>{ayuda}</div>
+    </div>);
+  return (
+    <div style={{ ...CARD, padding:16 }}>
+      <div style={{ display:"flex", alignItems:"center", gap:8, fontSize:14, fontWeight:700, color:B.textPri }}><Ico n="swap" size={17} color={B.goldDk}/>Recolección, logística inversa y cambio</div>
+      <div style={{ fontSize:12.5, color:B.textSec, marginTop:3, marginBottom:12 }}>Cada tipo de operación tiene su propio código (REC, INV, CAM) para separarlo en reportes y facturación.</div>
+      <div style={{ display:"flex", gap:12, flexWrap:"wrap" }}>
+        {campo("tarifa_recoleccion", "Recolección (REC)", "S/ por visita", "Precio fijo por cada recolección")}
+        {campo("recargo_inversa_pct", "Logística inversa (INV)", "% extra", "Sobre la tarifa normal de entrega")}
+        {campo("recargo_cambio_pct", "Cambio (CAM)", "% extra", "Sobre la tarifa normal de entrega")}
+      </div>
+      {cambiado && <div style={{ display:"flex", justifyContent:"flex-end", marginTop:10 }}><BtnPri onClick={guardar} disabled={guardando}>{guardando ? "Guardando…" : "Guardar tarifas"}</BtnPri></div>}
+    </div>);
 }
 
 // ── Modalidades de tarifario que se pueden habilitar por cliente ──

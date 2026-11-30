@@ -1,6 +1,6 @@
 // BOAZ ERP — módulo "pedidos" (parte de BoazERP; ver src/BoazERP.jsx)
 import { useState, useEffect, useCallback, useRef, useMemo, Fragment } from "react";
-import { alfa, Ayuda, B, BADGE_SERVICIO, BtnIco, BtnPri, BtnSec, Buscador, CARD, Chip, Confirm, ESTADOS_PEDIDO, EstadoVacio, ICONOS_HIST, Ico, TD, TDN, TDS, Tabs, Th, XLSX, agruparHistorial, asegurarXLSX, calcularTarifaPedido, diaLocal, esperar, fmt, geocodificarDireccion, getTarifaSameDay, inp, lbl, sb, usePaginacion } from "./base.jsx";
+import { alfa, Ayuda, B, BADGE_SERVICIO, ZONAS_LIMA, ambitoDeDistrito, ESTADOS_PRODUCTO, EtiquetaTipo, MOTIVOS_DEVOLUCION, TIPOS_OPERACION, etiquetaEstado, generarCodigoPedido, normalizarTipoOperacion, tipoDe, BtnIco, BtnPri, BtnSec, Buscador, CARD, Chip, Confirm, ESTADOS_PEDIDO, EstadoVacio, ICONOS_HIST, Ico, TD, TDN, TDS, Tabs, Th, XLSX, agruparHistorial, asegurarXLSX, calcularTarifaPedido, diaLocal, esperar, fmt, geocodificarDireccion, getTarifaSameDay, inp, lbl, sb, usePaginacion } from "./base.jsx";
 import { bandaDePeso } from "./ventas.jsx";
 
 // ══════════════════════════════════════════════════════════════
@@ -50,8 +50,9 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
   const [fEmp, setFEmp] = useState(""); const [fRep, setFRep] = useState("");
   const [fDesde, setFDesde] = useState(""); const [fHasta, setFHasta] = useState("");
   const [fSinTar, setFSinTar] = useState(false);
-  const nFiltros = [fEmp,fRep,fDesde,fHasta,fSinTar].filter(Boolean).length;
-  const limpiarFiltros = () => { setFEmp(""); setFRep(""); setFDesde(""); setFHasta(""); setFSinTar(false); };
+  const [fTipo, setFTipo] = useState("");
+  const nFiltros = [fEmp,fRep,fDesde,fHasta,fSinTar,fTipo].filter(Boolean).length;
+  const limpiarFiltros = () => { setFEmp(""); setFRep(""); setFDesde(""); setFHasta(""); setFSinTar(false); setFTipo(""); };
   // Columnas visibles (se recuerda en este navegador)
   const COLS_PED = [["tracking","Tracking",true],["orden_cliente","N° orden"],["cliente","Cliente"],["destinatario","Destinatario",true],["direccion","Dirección"],["peso","Peso"],["tamano","Tamaño"],["servicio","Servicio"],["ambito","Ámbito"],["repartidor","Repartidor"],["estado","Estado",true],["fecha","Fecha"]];
   const [ocultas, setOcultas] = useState(() => { try { const v = JSON.parse(localStorage.getItem("boaz_ped_cols")); return Array.isArray(v) ? v : ["tamano","ambito"]; } catch { return ["tamano","ambito"]; } });
@@ -66,6 +67,7 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
   const filtrados = pedidos.filter(p => {
     if (fEmp && p.empresa_id!==fEmp) return false;
     if (fSinTar && (parseFloat(p.tarifa_s)||0) > 0) return false;
+    if (fTipo && (fTipo==="_recolectados" ? !p.recolectado_at || tipoDe(p)!=="entrega" : tipoDe(p)!==fTipo)) return false;
     if (fRep && (fRep==="_sin" ? !!p.repartidor_id : p.repartidor_id!==fRep)) return false;
     if ((fDesde||fHasta) && p.created_at) { const d = diaLocal(new Date(p.created_at)); if ((fDesde && d<fDesde) || (fHasta && d>fHasta)) return false; }
     const okE = filtroEstado==="todos" || p.estado===filtroEstado;
@@ -121,7 +123,7 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
     setConfirmar({ msg:`Se recalculará la tarifa de ${selFilas.length} pedido${selFilas.length===1?"":"s"} con el tarifario vigente de su cliente. Los pedidos que ya están en una factura no deberían recalcularse.`, ok: async () => {
       const grupos = {};
       for (const p of selFilas) {
-        const c = calcularTarifaPedido({ empresa:(empresas||[]).find(e=>e.id===p.empresa_id)||null, ambito:p.ambito, tipoServicio:p.tipo_servicio, pesoKg:parseFloat(p.peso_kg), distrito:p.dest_distrito, embalaje:!!p.con_embalaje }, tarifariosCliente, tarifarioEstandar);
+        const c = calcularTarifaPedido({ empresa:(empresas||[]).find(e=>e.id===p.empresa_id)||null, ambito:p.ambito, tipoServicio:p.tipo_servicio, pesoKg:parseFloat(p.peso_kg), distrito:p.dest_distrito, embalaje:!!p.con_embalaje, tipoOperacion:tipoDe(p), fecha:p.created_at ? diaLocal(new Date(p.created_at)) : null }, tarifariosCliente, tarifarioEstandar);
         (grupos[c.tarifa] || (grupos[c.tarifa] = [])).push(p.id);
       }
       let error = null;
@@ -135,9 +137,9 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
     try {
       await asegurarXLSX();
       const nomRep = (id) => { const r = repartidores.find(x=>x.id===id); return r ? `${r.nombres} ${r.apellidos}` : ""; };
-      const datos = filas.map(p => ({ Tracking:p.omd, "N° orden":p.cliente_referencia||"", Cliente:nomEmp[p.empresa_id]||"", Destinatario:p.dest_nombre||"", Teléfono:p.dest_telefono||"",
+      const datos = filas.map(p => ({ Tracking:p.omd, "Tipo":(TIPOS_OPERACION[tipoDe(p)]||{}).label, "Cód. tipo":(TIPOS_OPERACION[tipoDe(p)]||{}).cod, "N° orden":p.cliente_referencia||"", Cliente:nomEmp[p.empresa_id]||"", Destinatario:p.dest_nombre||"", Teléfono:p.dest_telefono||"",
         Dirección:p.dest_direccion||"", Distrito:p.dest_distrito||"", "Peso (kg)":parseFloat(p.peso_kg)||"", Servicio:(BADGE_SERVICIO[p.tipo_servicio]||{}).label||"", Ámbito:(p.ambito||"").replace("_"," "),
-        Repartidor:nomRep(p.repartidor_id), Estado:(ESTADOS_PEDIDO[p.estado]||{}).label||p.estado, "Tarifa (S/)":parseFloat(p.tarifa_s)||0, "Cobro en destino (S/)":p.cobro_destino ? (parseFloat(p.monto_cobrar)||0) : "",
+        Repartidor:nomRep(p.repartidor_id), Estado:etiquetaEstado(p.estado, p.tipo_operacion), "Tarifa (S/)":parseFloat(p.tarifa_s)||0, "Cobro en destino (S/)":p.cobro_destino ? (parseFloat(p.monto_cobrar)||0) : "",
         "Fecha de registro":p.created_at ? diaLocal(new Date(p.created_at)) : "", "Fecha de entrega":p.fecha_entrega ? diaLocal(new Date(p.fecha_entrega)) : "" }));
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(datos), "Pedidos");
       XLSX.writeFile(wb, `pedidos_boaz_${diaLocal()}.xlsx`);
@@ -221,6 +223,8 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
             <select style={{ ...inp, background:B.white }} value={fEmp} onChange={e=>setFEmp(e.target.value)}><option value="">Todos</option>{(empresas||[]).map(e=><option key={e.id} value={e.id}>{e.nombre}</option>)}</select></div>
           <div style={{ flex:"1 1 200px", minWidth:0 }}><label style={lbl}>Repartidor</label>
             <select style={{ ...inp, background:B.white }} value={fRep} onChange={e=>setFRep(e.target.value)}><option value="">Todos</option><option value="_sin">Sin repartidor</option>{repartidores.map(r=><option key={r.id} value={r.id}>{r.nombres} {r.apellidos}</option>)}</select></div>
+          <div style={{ flex:"1 1 180px", minWidth:0 }}><label style={lbl}>Tipo de operación</label>
+            <select style={{ ...inp, background:B.white }} value={fTipo} onChange={e=>setFTipo(e.target.value)}><option value="">Todos</option>{Object.entries(TIPOS_OPERACION).map(([k,t])=><option key={k} value={k}>{t.label} ({t.cod})</option>)}<option value="_recolectados">Entregas ya recolectadas</option></select></div>
           <div><label style={lbl}>Registrado desde</label><input type="date" style={{ ...inp, background:B.white, width:160 }} value={fDesde} onChange={e=>setFDesde(e.target.value)}/></div>
           <div><label style={lbl}>Hasta</label><input type="date" style={{ ...inp, background:B.white, width:160 }} value={fHasta} onChange={e=>setFHasta(e.target.value)}/></div>
           <label style={{ display:"flex", alignItems:"center", gap:7, fontSize:13, color:B.textPri, cursor:"pointer", paddingBottom:9 }}>
@@ -306,11 +310,11 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
                         <input type="checkbox" checked={marcado} onChange={()=>toggleSel(p.id)} style={{ width:18, height:18 }} aria-label={`Seleccionar ${p.omd}`}/>
                       </span>
                       <div style={{ flex:1, minWidth:0 }}>
-                        <div style={{ fontSize:14, fontWeight:800, color:B.navy }}>{p.omd}</div>
+                        <div style={{ fontSize:14, fontWeight:800, color:B.navy, display:"flex", alignItems:"center", gap:6, flexWrap:"wrap" }}>{p.omd}<EtiquetaTipo tipo={p.tipo_operacion} size={10}/>{p.recolectado_at && tipoDe(p)==="entrega" && <span style={{ fontSize:10, fontWeight:700, padding:"2px 7px", borderRadius:6, background:"var(--bzf-F0FDFA, #F0FDFA)", color:"var(--bzt-0F766E, #0F766E)" }}>Recolectado</span>}</div>
                         {(p.cliente_referencia || nomEmp[p.empresa_id]) && <div style={{ fontSize:12, color:B.textMut, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>
                           {[nomEmp[p.empresa_id], p.cliente_referencia && `Orden ${p.cliente_referencia}`].filter(Boolean).join(" · ")}</div>}
                       </div>
-                      <span style={{ fontSize:11.5, fontWeight:700, padding:"4px 10px", borderRadius:20, background:est.bg, color:est.color, whiteSpace:"nowrap" }}>{est.label}</span>
+                      <span style={{ fontSize:11.5, fontWeight:700, padding:"4px 10px", borderRadius:20, background:est.bg, color:est.color, whiteSpace:"nowrap" }}>{etiquetaEstado(p.estado, p.tipo_operacion)}</span>
                     </div>
                     <div style={{ marginTop:10, paddingLeft:28 }}>
                       <div style={{ fontSize:14, fontWeight:600, color:B.textPri }}>{p.dest_nombre||"—"}</div>
@@ -334,7 +338,7 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
                       </select>
                       <select value={p.estado} onChange={e=>cambiarEstado(p.id,e.target.value)} aria-label={`Estado de ${p.omd}`}
                         style={{ ...inp, width:"auto", padding:"7px 8px", fontSize:12.5, fontWeight:700, background:est.bg, color:est.color, border:`1px solid ${alfa(est.color,"33")}` }}>
-                        {Object.entries(ESTADOS_PEDIDO).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}
+                        {Object.keys(ESTADOS_PEDIDO).map(k=><option key={k} value={k}>{etiquetaEstado(k, p.tipo_operacion)}</option>)}
                       </select>
                     </div>
                     <div style={{ display:"flex", justifyContent:"space-between", marginTop:8, paddingLeft:28, fontSize:12, color:B.textMut }}>
@@ -375,7 +379,8 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
                 <tr key={p.id} style={{ cursor:"pointer" }} className={sel.has(p.id)?"bz-fila-sel":undefined}
                   onClick={()=>setModalDetalle(p)}>
                   <td style={{ ...TD, paddingRight:0, width:36 }} onClick={e=>e.stopPropagation()}><input type="checkbox" checked={sel.has(p.id)} onChange={()=>toggleSel(p.id)} aria-label={`Seleccionar ${p.omd}`}/></td>
-                  <td style={{ ...TD, fontWeight:700, color:B.navy, whiteSpace:"nowrap" }}>{p.omd}</td>
+                  <td style={{ ...TD, fontWeight:700, color:B.navy, whiteSpace:"nowrap" }}>{p.omd}
+                    {(tipoDe(p)!=="entrega" || p.recolectado_at) && <div style={{ marginTop:3 }}>{tipoDe(p)!=="entrega" ? <EtiquetaTipo tipo={p.tipo_operacion} size={10}/> : <span title={`Recolectado el ${fmt.fechaHora(p.recolectado_at)}`} style={{ fontSize:10, fontWeight:700, padding:"2px 7px", borderRadius:6, background:"var(--bzf-F0FDFA, #F0FDFA)", color:"var(--bzt-0F766E, #0F766E)" }}>Recolectado</span>}</div>}</td>
                   <td style={{ ...TDS, whiteSpace:"nowrap" }}>{p.cliente_referencia||"—"}</td>
                   <td style={TDS}><div title={nomEmp[p.empresa_id]||""} style={{ maxWidth:160, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{nomEmp[p.empresa_id]||"—"}</div></td>
                   <td style={TD}>
@@ -432,8 +437,8 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
                     <select value={p.estado} onChange={e=>cambiarEstado(p.id,e.target.value)} aria-label="Estado del pedido"
                       style={{ ...inp, padding:"4px 8px", fontSize:11, fontWeight:700, width:"auto",
                         cursor:"pointer", borderRadius:20, background:est.bg, color:est.color, border:`1px solid ${alfa(est.color,"33")}` }}>
-                      {Object.entries(ESTADOS_PEDIDO).map(([k,v])=>(
-                        <option key={k} value={k}>{v.label}</option>
+                      {Object.keys(ESTADOS_PEDIDO).map(k=>(
+                        <option key={k} value={k}>{etiquetaEstado(k, p.tipo_operacion)}</option>
                       ))}
                     </select>
                   </td>
@@ -455,13 +460,13 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
         {pg.pie}
       </div>}
 
-      {modalNuevo && <ModalNuevoPedido repartidores={repartidores} empresas={empresas} tarifariosCliente={tarifariosCliente} tarifarioEstandar={tarifarioEstandar}
+      {modalNuevo && <ModalNuevoPedido pedidos={pedidos} repartidores={repartidores} empresas={empresas} tarifariosCliente={tarifariosCliente} tarifarioEstandar={tarifarioEstandar}
         onClose={()=>setModalNuevo(false)} onSaved={()=>{setModalNuevo(false);onRefresh();}} toast={toast}/>}
       {modalCarga && <ModalCargaMasiva repartidores={repartidores} empresas={empresas} tarifariosCliente={tarifariosCliente} tarifarioEstandar={tarifarioEstandar}
         onClose={()=>setModalCarga(false)} onSaved={()=>{onRefresh();}} toast={toast}/>}
       {modalGeocodificar && <ModalGeocodificarPendientes pedidos={pedidos}
         onClose={()=>setModalGeocodificar(false)} onDone={onRefresh} toast={toast}/>}
-      {modalDetalle && <ModalDetallePedido pedido={modalDetalle} repartidores={repartidores}
+      {modalDetalle && <ModalDetallePedido pedido={pedidos.find(x=>x.id===modalDetalle.id)||modalDetalle} pedidos={pedidos} repartidores={repartidores}
         onClose={()=>setModalDetalle(null)} onRefresh={onRefresh} toast={toast}/>}
       {modalEtiq && <ModalEtiquetas pedidos={selFilas} empresas={empresas} onClose={()=>setModalEtiq(false)}/>}
       {confirmar && <Confirm msg={confirmar.msg} onOk={confirmar.ok} onCancel={()=>setConfirmar(null)}/>}
@@ -469,9 +474,21 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
   );
 }
 
+// Piezas del formulario (fuera del componente para que los campos no se vuelvan a crear en cada tecla)
+const Row = ({ children }) => (
+  <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12, marginBottom:12 }}>{children}</div>
+);
+const Field = ({ label, children, ayuda }) => (
+  <div><label style={lbl}>{label}{ayuda && <Ayuda k={ayuda}/>}</label>{children}</div>
+);
+
 // Modal nuevo pedido
-export function ModalNuevoPedido({ repartidores, empresas, tarifariosCliente, tarifarioEstandar, onClose, onSaved, toast }) {
+export function ModalNuevoPedido({ pedidos=[], repartidores, empresas, tarifariosCliente, tarifarioEstandar, onClose, onSaved, toast }) {
   const getTarifa = getTarifaSameDay;
+  // Tipo de operación: entrega · recolección · logística inversa · cambio
+  const [tipo, setTipo] = useState("entrega");
+  const [extra, setExtra] = useState({ bultos:"", producto_retiro:"", motivo_devolucion:"" });
+  const [vinculados, setVinculados] = useState(null); // ids de entregas que se recogen en esta recolección (null = todas)
   const [f, setF] = useState({
     dest_nombre:"", dest_telefono:"", dest_direccion:"", dest_distrito:"",
     dest_referencia:"", peso_kg:"", ambito:"urbano", empresa_id:"",
@@ -481,18 +498,34 @@ export function ModalNuevoPedido({ repartidores, empresas, tarifariosCliente, ta
   const [embalaje, setEmbalaje] = useState(false);
   const empSel = empresas.find(e=>e.id===f.empresa_id) || null;
   const recargoEmp = parseFloat(empSel && empSel.recargo_embalaje)||0;
-  const calc = calcularTarifaPedido({ empresa:empSel, ambito:f.ambito, tipoServicio:f.tipo_servicio, pesoKg:parseFloat(f.peso_kg), distrito:f.dest_distrito, embalaje: embalaje && recargoEmp>0 }, tarifariosCliente, tarifarioEstandar);
+  const calc = calcularTarifaPedido({ empresa:empSel, ambito:f.ambito, tipoServicio:f.tipo_servicio, pesoKg:parseFloat(f.peso_kg), distrito:f.dest_distrito, embalaje: embalaje && recargoEmp>0 && tipo!=="recoleccion", tipoOperacion:tipo }, tarifariosCliente, tarifarioEstandar);
+  const T = TIPOS_OPERACION[tipo];
+  // Entregas del cliente que todavía no tienen recolección (se proponen para recoger)
+  const porRecoger = tipo==="recoleccion" && f.empresa_id ? pedidos.filter(p => p.empresa_id===f.empresa_id && tipoDe(p)==="entrega" && !p.recoleccion_id && !p.recolectado_at && p.estado==="sin_asignar") : [];
+  const idsRecoger = vinculados===null ? porRecoger.map(p=>p.id) : vinculados.filter(id => porRecoger.some(p=>p.id===id));
+  const elegirEmpresa = (id) => {
+    const e = empresas.find(x=>x.id===id);
+    setVinculados(null);
+    setF(p => ({ ...p, empresa_id:id, ...(tipo==="recoleccion" && e ? { dest_nombre: e.contacto || e.nombre || "", dest_telefono: e.telefono || "", dest_direccion: e.direccion || p.dest_direccion } : {}) }));
+  };
   const tarifa = calc.tarifa;
   const [guardando, setGuardando] = useState(false);
 
   const save = async () => {
-    if (!f.dest_nombre || !f.dest_direccion) { toast("Completa nombre y dirección","error"); return; }
+    if (!f.dest_nombre || !f.dest_direccion) { toast(tipo==="recoleccion" ? "Completa el contacto y la dirección del punto de recolección" : "Completa nombre y dirección","error"); return; }
+    if (tipo!=="entrega" && !f.empresa_id) { toast(`Elige el cliente de esta ${T.label.toLowerCase()}`,"error"); return; }
+    if ((tipo==="inversa" || tipo==="cambio") && !extra.producto_retiro.trim()) { toast("Describe el producto que se debe retirar","error"); return; }
     setGuardando(true);
-    const { data: codigo, error: errCodigo } = await sb.rpc("generar_codigo_boaz");
-    if (errCodigo || !codigo) { toast("Error al generar el código de tracking: "+(errCodigo?.message||""),"error"); setGuardando(false); return; }
+    let codigo;
+    try { codigo = await generarCodigoPedido(tipo); } catch (e) { toast("No se pudo generar el código: "+e.message,"error"); setGuardando(false); return; }
     const coords = await geocodificarDireccion(f.dest_direccion, f.dest_distrito);
-    const { error } = await sb.from("pedidos").insert([{
-      ...f, omd: codigo, tarifa_s: tarifa,
+    const datosOp = tipo==="entrega" ? {} : {
+      ...(tipo==="recoleccion" ? { bultos_esperados: parseInt(extra.bultos)||idsRecoger.length||null, pedidos_vinculados: idsRecoger.length } : {}),
+      ...(tipo==="inversa" || tipo==="cambio" ? { producto_retiro: extra.producto_retiro.trim(), motivo_devolucion: extra.motivo_devolucion||null, bultos_esperados: parseInt(extra.bultos)||1 } : {}),
+    };
+    const { data:creado, error } = await sb.from("pedidos").insert([{
+      ...f, omd: codigo, tarifa_s: tarifa, ...(tipo!=="entrega" ? { tipo_operacion:tipo, datos_operacion:datosOp } : {}),
+      ...(tipo==="recoleccion" || tipo==="inversa" ? { cobro_destino:false, monto_cobrar:null } : {}),
       ...(calc.recargo>0 ? { con_embalaje:true, recargo_embalaje_s:calc.recargo } : {}),
       peso_kg: parseFloat(f.peso_kg)||null,
       monto_cobrar: parseFloat(f.monto_cobrar)||null,
@@ -500,25 +533,21 @@ export function ModalNuevoPedido({ repartidores, empresas, tarifariosCliente, ta
       estado: f.repartidor_id?"asignado":"sin_asignar",
       fecha_asignacion: f.repartidor_id?new Date().toISOString():null,
       dest_lat: coords?.lat||null, dest_lng: coords?.lng||null,
-    }]);
+    }]).select("id").single();
+    if (error) { setGuardando(false); toast("Error: "+error.message,"error"); return; }
+    // Recolección: vincula las entregas que se van a recoger
+    if (tipo==="recoleccion" && idsRecoger.length && creado && creado.id) {
+      const { error:e2 } = await sb.from("pedidos").update({ recoleccion_id:creado.id }).in("id", idsRecoger);
+      if (e2) toast("La recolección se creó, pero no se pudieron vincular sus pedidos: "+e2.message,"error");
+    }
     setGuardando(false);
-    if (error) { toast("Error: "+error.message,"error"); return; }
-    toast(coords ? "Pedido creado ✓ (ubicación encontrada)" : "Pedido creado ✓ (no se encontró la ubicación exacta)");
+    toast(`${T.label} ${codigo} creada ✓` + (coords ? "" : " (no se encontró la ubicación exacta)"));
     onSaved();
   };
 
-  const Row = ({ children }) => (
-    <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12, marginBottom:12 }}>{children}</div>
-  );
-  const Field = ({ label, children, ayuda }) => (
-    <div><label style={lbl}>{label}{ayuda && <Ayuda k={ayuda}/>}</label>{children}</div>
-  );
 
-  const ZONAS = {
-    urbano: ["Lima","Barranco","Breña","Chorrillos","El Agustino","Jesús María","La Victoria","Lince","Magdalena del Mar","Miraflores","Pueblo Libre","Rímac","San Borja","San Isidro","San Luis","San Miguel","Santiago de Surco","Surquillo"],
-    semi_urbano: ["Callao","Ate","Independencia","La Molina","Los Olivos","San Juan de Lurigancho","San Juan de Miraflores","San Martín de Porres","Santa Anita","Villa El Salvador","Villa María del Triunfo"],
-    periferico: ["Comas","Ventanilla","Carabayllo","Lurigancho-Chosica","Lurín","Pachacámac","Puente Piedra"],
-  };
+  const ZONAS = ZONAS_LIMA;   // lista oficial (base.jsx)
+
 
   return (
     <div style={{ position:"fixed", inset:0, background:"#0008", zIndex:1000,
@@ -527,7 +556,7 @@ export function ModalNuevoPedido({ repartidores, empresas, tarifariosCliente, ta
         maxHeight:"90vh", overflowY:"auto", boxShadow:"0 20px 60px #0003" }}>
         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:20 }}>
           <div>
-            <div style={{ fontSize:16, fontWeight:800, color:B.navy }}>Nuevo pedido</div>
+            <div style={{ fontSize:16, fontWeight:800, color:B.navy }}>Nuevo pedido · {T.label}</div>
             <div style={{ fontSize:11, color:B.textMut }}>
               Tarifa calculada: <strong style={{color:B.goldDk}}>{fmt.sol(tarifa)}</strong> · {calc.origen}{calc.recargo>0 ? ` + embalaje ${fmt.sol(calc.recargo)}` : ""}
             </div>
@@ -536,11 +565,37 @@ export function ModalNuevoPedido({ repartidores, empresas, tarifariosCliente, ta
             color:B.textSec, cursor:"pointer" }}>✕</button>
         </div>
 
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:8, marginBottom:6 }}>
+          {Object.entries(TIPOS_OPERACION).map(([k,t]) => { const on = tipo===k; return (
+            <button key={k} type="button" onClick={()=>{ setTipo(k); setVinculados(null); }} aria-pressed={on}
+              style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:4, padding:"10px 6px", borderRadius:10, cursor:"pointer",
+                border:`2px solid ${on ? t.color : B.border}`, background: on ? t.bg : B.white, color: on ? t.color : B.textSec, fontWeight:700, fontSize:12.5 }}>
+              <Ico n={t.icon} size={18}/>{t.label}<span style={{ fontSize:10.5, fontWeight:600, opacity:.8 }}>{t.cod} · {t.prefijo}0000…</span>
+            </button>); })}
+        </div>
+        <div style={{ fontSize:12, color:B.textMut, marginBottom:16, lineHeight:1.5 }}>
+          {tipo==="entrega" && "Llevar un paquete del cliente al destinatario final."}
+          {tipo==="recoleccion" && "Recoger mercadería en el almacén o tienda del cliente. Las entregas que vincules quedarán «recolectadas» cuando el repartidor confirme, listas para asignar a su conductor."}
+          {tipo==="inversa" && "Retirar un producto donde el consumidor final y traerlo al almacén Boaz. Luego lo controlas en Operación → Retornos."}
+          {tipo==="cambio" && "En la misma visita se entrega el producto nuevo y se retira el anterior, que llega al almacén Boaz."}
+        </div>
+
+        {tipo!=="entrega" && (
+          <div style={{ marginBottom:12 }}>
+            <Field label="Cliente">
+              <select style={inp} value={f.empresa_id} onChange={e=>elegirEmpresa(e.target.value)}>
+                <option value="">— Selecciona —</option>
+                {empresas.map(e=><option key={e.id} value={e.id}>{e.codigo_interno ? `${e.codigo_interno} — ` : ""}{e.nombre}</option>)}
+              </select>
+            </Field>
+          </div>
+        )}
+
         <div style={{ fontSize:11, fontWeight:700, color:B.navy, textTransform:"uppercase",
           letterSpacing:"1px", marginBottom:10, paddingBottom:6,
-          borderBottom:`2px solid ${B.gold}` }}>Datos del destinatario</div>
+          borderBottom:`2px solid ${B.gold}` }}>{tipo==="recoleccion" ? "Punto de recolección" : tipo==="inversa" ? "Datos de quien devuelve el producto" : tipo==="cambio" ? "Datos del cliente final" : "Datos del destinatario"}</div>
         <Row>
-          <Field label="Nombre completo"><input style={inp} value={f.dest_nombre} onChange={e=>setF(p=>({...p,dest_nombre:e.target.value}))}/></Field>
+          <Field label={tipo==="recoleccion" ? "Contacto en el punto" : "Nombre completo"}><input style={inp} value={f.dest_nombre} onChange={e=>setF(p=>({...p,dest_nombre:e.target.value}))}/></Field>
           <Field label="Teléfono"><input style={inp} value={f.dest_telefono} onChange={e=>setF(p=>({...p,dest_telefono:e.target.value}))}/></Field>
         </Row>
         <div style={{ marginBottom:12 }}>
@@ -565,9 +620,46 @@ export function ModalNuevoPedido({ repartidores, empresas, tarifariosCliente, ta
           <Field label="Referencia"><input style={inp} value={f.dest_referencia} onChange={e=>setF(p=>({...p,dest_referencia:e.target.value}))}/></Field>
         </div>
 
+        {tipo==="recoleccion" && (<>
+          <div style={{ fontSize:11, fontWeight:700, color:B.navy, textTransform:"uppercase", letterSpacing:"1px", marginBottom:10, marginTop:16, paddingBottom:6, borderBottom:`2px solid ${B.gold}` }}>Qué se recoge</div>
+          {!f.empresa_id ? <div style={{ fontSize:12.5, color:B.textMut, marginBottom:12 }}>Elige el cliente para ver sus pedidos pendientes de recoger.</div> : porRecoger.length===0 ? (
+            <div style={{ fontSize:12.5, color:B.textMut, marginBottom:12 }}>Este cliente no tiene entregas «sin asignar» pendientes de recoger. Puedes crear la recolección igual e indicar solo la cantidad de bultos.</div>
+          ) : (
+            <div style={{ border:`1px solid ${B.border}`, borderRadius:10, marginBottom:12, maxHeight:190, overflowY:"auto" }}>
+              <label style={{ display:"flex", alignItems:"center", gap:8, padding:"8px 12px", fontSize:12.5, fontWeight:700, color:B.textPri, borderBottom:`1px solid ${B.border}`, background:"var(--bzf-F6F9FC, #F6F9FC)", cursor:"pointer", position:"sticky", top:0 }}>
+                <input type="checkbox" checked={idsRecoger.length===porRecoger.length} onChange={e=>setVinculados(e.target.checked ? null : [])}/> {idsRecoger.length} de {porRecoger.length} pedidos de entrega se recogen aquí
+              </label>
+              {porRecoger.map(p => (
+                <label key={p.id} style={{ display:"flex", alignItems:"center", gap:8, padding:"6px 12px", fontSize:12.5, color:B.textPri, cursor:"pointer" }}>
+                  <input type="checkbox" checked={idsRecoger.includes(p.id)} onChange={e=>setVinculados(e.target.checked ? [...idsRecoger, p.id] : idsRecoger.filter(x=>x!==p.id))}/>
+                  <b>{p.omd}</b><span style={{ color:B.textMut }}>{[p.cliente_referencia, p.dest_distrito].filter(Boolean).join(" · ")}</span>
+                </label>))}
+            </div>
+          )}
+          <Row>
+            <Field label="Bultos esperados"><input type="number" min="0" style={inp} placeholder={String(idsRecoger.length||"")} value={extra.bultos} onChange={e=>setExtra(x=>({...x,bultos:e.target.value}))}/></Field>
+            <Field label="Indicaciones para el repartidor"><input style={inp} value={f.descripcion} placeholder="Horario, piso, con quién preguntar…" onChange={e=>setF(p=>({...p,descripcion:e.target.value}))}/></Field>
+          </Row>
+        </>)}
+
+        {(tipo==="inversa" || tipo==="cambio") && (<>
+          <div style={{ fontSize:11, fontWeight:700, color:B.navy, textTransform:"uppercase", letterSpacing:"1px", marginBottom:10, marginTop:16, paddingBottom:6, borderBottom:`2px solid ${B.gold}` }}>{tipo==="cambio" ? "Productos del cambio" : "Producto a retirar"}</div>
+          {tipo==="cambio" && <div style={{ marginBottom:12 }}><Field label="Producto que se entrega (nuevo)"><input style={inp} value={f.descripcion} onChange={e=>setF(p=>({...p,descripcion:e.target.value}))}/></Field></div>}
+          <div style={{ marginBottom:12 }}><Field label={tipo==="cambio" ? "Producto que se retira (anterior)" : "Producto que se retira"}><input style={inp} value={extra.producto_retiro} placeholder="Ej. Zapatillas talla 40, caja original" onChange={e=>setExtra(x=>({...x,producto_retiro:e.target.value}))}/></Field></div>
+          <Row>
+            <Field label="Motivo de la devolución">
+              <select style={inp} value={extra.motivo_devolucion} onChange={e=>setExtra(x=>({...x,motivo_devolucion:e.target.value}))}>
+                <option value="">— Sin indicar —</option>{MOTIVOS_DEVOLUCION.map(m=><option key={m}>{m}</option>)}
+              </select>
+            </Field>
+            <Field label="Bultos a retirar"><input type="number" min="1" style={inp} placeholder="1" value={extra.bultos} onChange={e=>setExtra(x=>({...x,bultos:e.target.value}))}/></Field>
+          </Row>
+        </>)}
+
+        {tipo!=="recoleccion" && <>
         <div style={{ fontSize:11, fontWeight:700, color:B.navy, textTransform:"uppercase",
           letterSpacing:"1px", marginBottom:10, marginTop:16, paddingBottom:6,
-          borderBottom:`2px solid ${B.gold}` }}>Datos del paquete</div>
+          borderBottom:`2px solid ${B.gold}` }}>{tipo==="entrega" ? "Datos del paquete" : "Datos para la tarifa"}</div>
         <Row>
           <Field label="Peso (kg)"><input type="number" style={inp} value={f.peso_kg} onChange={e=>setF(p=>({...p,peso_kg:e.target.value}))}/></Field>
           <Field label="Tipo de servicio" ayuda="servicio">
@@ -578,20 +670,21 @@ export function ModalNuevoPedido({ repartidores, empresas, tarifariosCliente, ta
             </select>
           </Field>
         </Row>
-        <div style={{ marginBottom:12 }}>
+        {tipo==="entrega" && <div style={{ marginBottom:12 }}>
           <Field label="Descripción del contenido"><input style={inp} value={f.descripcion} onChange={e=>setF(p=>({...p,descripcion:e.target.value}))}/></Field>
-        </div>
+        </div>}
+        </>}
 
         <div style={{ fontSize:11, fontWeight:700, color:B.navy, textTransform:"uppercase",
           letterSpacing:"1px", marginBottom:10, marginTop:16, paddingBottom:6,
           borderBottom:`2px solid ${B.gold}` }}>Asignación</div>
         <Row>
-          <Field label="Empresa cliente">
+          {tipo==="entrega" ? <Field label="Empresa cliente">
             <select style={inp} value={f.empresa_id} onChange={e=>setF(p=>({...p,empresa_id:e.target.value}))}>
               <option value="">— Sin empresa —</option>
               {empresas.map(e=><option key={e.id} value={e.id}>{e.codigo_interno ? `${e.codigo_interno} — ` : ""}{e.nombre}</option>)}
             </select>
-          </Field>
+          </Field> : <div/>}
           <Field label="Repartidor">
             <select style={inp} value={f.repartidor_id} onChange={e=>setF(p=>({...p,repartidor_id:e.target.value}))}>
               <option value="">— Sin asignar —</option>
@@ -601,7 +694,7 @@ export function ModalNuevoPedido({ repartidores, empresas, tarifariosCliente, ta
         </Row>
         <Row>
           <Field label="Fecha programada"><input type="date" style={inp} value={f.fecha_programada} onChange={e=>setF(p=>({...p,fecha_programada:e.target.value}))}/></Field>
-          <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+          {(tipo==="entrega" || tipo==="cambio") ? <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
             <div style={{ display:"flex", alignItems:"center", gap:8, marginTop:20 }}>
               <input type="checkbox" id="cobro" checked={f.cobro_destino}
                 onChange={e=>setF(p=>({...p,cobro_destino:e.target.checked}))}
@@ -609,9 +702,9 @@ export function ModalNuevoPedido({ repartidores, empresas, tarifariosCliente, ta
               <label htmlFor="cobro" style={{ fontSize:13, color:B.textPri, cursor:"pointer" }}>Cobro en destino</label><Ayuda k="cod"/>
             </div>
             {f.cobro_destino && <input type="number" placeholder="Monto S/" style={inp} value={f.monto_cobrar} onChange={e=>setF(p=>({...p,monto_cobrar:e.target.value}))}/>}
-          </div>
+          </div> : <div/>}
         </Row>
-        {recargoEmp>0 && (
+        {recargoEmp>0 && tipo!=="recoleccion" && (
           <label style={{ display:"flex", alignItems:"center", gap:8, marginTop:10, fontSize:13, color:B.textPri, cursor:"pointer" }}>
             <input type="checkbox" checked={embalaje} onChange={e=>setEmbalaje(e.target.checked)} style={{ width:16, height:16 }}/>
             Requiere embalaje (pedido de agencia) <span style={{ color:B.textMut }}>— recargo de {fmt.sol(recargoEmp)}</span>
@@ -634,7 +727,7 @@ export function ModalNuevoPedido({ repartidores, empresas, tarifariosCliente, ta
 
         <div style={{ display:"flex", gap:10, marginTop:20, justifyContent:"flex-end" }}>
           <BtnSec onClick={onClose}>Cancelar</BtnSec>
-          <BtnPri onClick={save} disabled={guardando}>{guardando?"Ubicando dirección...":"Crear pedido"}</BtnPri>
+          <BtnPri onClick={save} disabled={guardando}>{guardando?"Ubicando dirección...":`Crear ${T.label.toLowerCase()}`}</BtnPri>
         </div>
       </div>
     </div>
@@ -957,6 +1050,7 @@ export const COLUMNAS_PLANTILLA_ADMIN = [
   "Numero de Orden", "Destinatario", "Telefono", "Direccion", "Referencia",
   "Distrito", "Ambito (urbano-semi_urbano-periferico)", "Peso (kg)",
   "Tipo de Servicio", "Cobro en Destino (SI/NO)", "Monto a Cobrar", "Embalaje (SI/NO)",
+  "Tipo de Operacion (ENT-REC-INV-CAM)", "Producto a retirar (INV-CAM)",
 ];
 
 export function normalizarTextoAdmin(s) {
@@ -969,7 +1063,9 @@ export function mapearFilaAdmin(fila) {
   for (const key of Object.keys(fila)) {
     const k = normalizarTextoAdmin(key);
     const v = fila[key];
-    if (k.includes("orden") || k.includes("referencia cliente") || k.includes("guia")) out.cliente_referencia = (v||"").toString().trim();
+    if (k.includes("operacion")) { const t = normalizarTipoOperacion(v); out.tipo_operacion = t; if (!t) out._tipo_invalido = String(v); }
+    else if (k.includes("producto") && k.includes("retir")) out.producto_retiro = (v||"").toString().trim();
+    else if (k.includes("orden") || k.includes("referencia cliente") || k.includes("guia")) out.cliente_referencia = (v||"").toString().trim();
     else if (k.includes("destinatario") || k === "nombre") out.dest_nombre = (v||"").toString().trim();
     else if (k.includes("telefono")) out.dest_telefono = (v||"").toString().trim();
     else if (k.includes("direccion")) out.dest_direccion = (v||"").toString().trim();
@@ -991,7 +1087,11 @@ export function mapearFilaAdmin(fila) {
     else if (k.includes("monto")) out.monto_cobrar = parseFloat(v) || null;
     else if (k.includes("embalaje")) { const t = normalizarTextoAdmin(v); out.embalaje = t==="si" || t==="sí" || t==="true" || t==="1" || t==="x"; }
   }
+  // El distrito decide el ámbito (zonas oficiales vigentes); el Excel solo se usa si el distrito no está en la lista
+  const ambDist = ambitoDeDistrito(out.dest_distrito);
+  if (ambDist) { if (out.ambito && out.ambito!==ambDist) out._ambito_corregido = out.ambito; out.ambito = ambDist; }
   if (!out.ambito) out.ambito = "urbano";
+  if (!out.tipo_operacion && !out._tipo_invalido) out.tipo_operacion = "entrega";
   return out;
 }
 
@@ -1002,6 +1102,8 @@ export function validarFilaAdmin(fila) {
   if (!fila.dest_nombre) errores.push("falta destinatario");
   if (!fila.dest_direccion) errores.push("falta dirección");
   if (!fila.dest_distrito) errores.push("falta distrito");
+  if (fila._tipo_invalido) errores.push(`tipo de operación «${fila._tipo_invalido}» no reconocido (usa ENT, REC, INV o CAM)`);
+  if ((fila.tipo_operacion==="inversa" || fila.tipo_operacion==="cambio") && !fila.producto_retiro) errores.push("falta el producto a retirar");
   if (fila.cliente_referencia) {
     if (fila.cliente_referencia.length > 15) errores.push("N° de orden supera 15 caracteres");
     if (!REGEX_ALFANUM_ADMIN.test(fila.cliente_referencia)) errores.push("N° de orden debe ser alfanumérico");
@@ -1029,8 +1131,9 @@ export async function parseArchivoAdmin(file) {
 
 export async function descargarPlantillaAdmin() {
   await asegurarXLSX();
-  const ejemplo = ["PED-00123","Marco Salinas","987654321","Calle Las Flores 890","Frente al parque","Miraflores","urbano","1.2","Same Day","NO",""];
-  const ws = XLSX.utils.aoa_to_sheet([COLUMNAS_PLANTILLA_ADMIN, ejemplo]);
+  const ejemplo = ["PED-00123","Marco Salinas","987654321","Calle Las Flores 890","Frente al parque","Miraflores","urbano","1.2","Same Day","NO","","NO","ENT",""];
+  const ejemplo2 = ["DEV-0045","Lucía Paredes","986111222","Av. Arequipa 1500","Dpto 301","Lince","urbano","0.8","Same Day","NO","","NO","INV","Zapatillas talla 40 en caja original"];
+  const ws = XLSX.utils.aoa_to_sheet([COLUMNAS_PLANTILLA_ADMIN, ejemplo, ejemplo2]);
   ws["!cols"] = COLUMNAS_PLANTILLA_ADMIN.map(()=>({ wch:22 }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Plantilla");
@@ -1080,13 +1183,15 @@ export function ModalCargaMasiva({ repartidores, empresas, tarifariosCliente, ta
         const fila = validas[i];
         setProgreso(`Ubicando dirección ${i+1} de ${validas.length}...`);
         try {
-          const { data: codigo, error: errCodigo } = await sb.rpc("generar_codigo_boaz");
-          if (errCodigo || !codigo) { generados.push({ ...fila, ok:false, error:"no se pudo generar código: "+(errCodigo?.message||"sin detalle") }); continue; }
+          const tipoF = fila.tipo_operacion || "entrega";
+          let codigo;
+          try { codigo = await generarCodigoPedido(tipoF); } catch (eCod) { generados.push({ ...fila, ok:false, error:"no se pudo generar código: "+eCod.message }); continue; }
           const coords = await geocodificarDireccion(fila.dest_direccion, fila.dest_distrito);
-          const calcF = calcularTarifaPedido({ empresa: empresas.find(e=>e.id===empresaId)||null, ambito:fila.ambito, tipoServicio:fila.tipo_servicio, pesoKg:fila.peso_kg, distrito:fila.dest_distrito, embalaje:!!fila.embalaje }, tarifariosCliente, tarifarioEstandar);
+          const calcF = calcularTarifaPedido({ empresa: empresas.find(e=>e.id===empresaId)||null, ambito:fila.ambito, tipoServicio:fila.tipo_servicio, pesoKg:fila.peso_kg, distrito:fila.dest_distrito, embalaje:!!fila.embalaje, tipoOperacion:tipoF }, tarifariosCliente, tarifarioEstandar);
           const tarifa = calcF.tarifa;
           const { error: errInsert } = await sb.from("pedidos").insert({
             omd: codigo,
+            ...(tipoF!=="entrega" ? { tipo_operacion:tipoF, datos_operacion: fila.producto_retiro ? { producto_retiro:fila.producto_retiro, bultos_esperados:1 } : {} } : {}),
             empresa_id: empresaId,
             repartidor_id: repartidorId || null,
             lote_id: loteId,
@@ -1192,7 +1297,7 @@ export function ModalCargaMasiva({ repartidores, empresas, tarifariosCliente, ta
             <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
               <thead>
                 <tr style={{ background:"var(--bzf-F6F9FC, #F6F9FC)" }}>
-                  {["N° Orden","Destinatario","Distrito","Ámbito","Servicio","Estado"].map(h=>(
+                  {["Tipo","N° Orden","Destinatario","Distrito","Ámbito","Servicio","Estado"].map(h=>(
                     <th key={h} style={{ padding:"8px 10px", fontSize:10, fontWeight:700, color:B.textMut,
                       textTransform:"uppercase", borderBottom:`1px solid ${B.border}` }}>{h}</th>
                   ))}
@@ -1202,10 +1307,11 @@ export function ModalCargaMasiva({ repartidores, empresas, tarifariosCliente, ta
                 {filas.map((f,i)=>(
                   <tr key={i} style={{ borderBottom:"1px solid #F1F5F9",
                     background: f.errores.length>0 ? "var(--bzf-FEF2F2, #FEF2F2)" : "transparent" }}>
+                    <td style={{ padding:"8px 10px", whiteSpace:"nowrap" }}>{f.tipo_operacion ? <EtiquetaTipo tipo={f.tipo_operacion} siempre size={10}/> : "—"}</td>
                     <td style={{ padding:"8px 10px" }}>{f.cliente_referencia||"—"}</td>
                     <td style={{ padding:"8px 10px" }}>{f.dest_nombre||"—"}</td>
                     <td style={{ padding:"8px 10px" }}>{f.dest_distrito||"—"}</td>
-                    <td style={{ padding:"8px 10px", textTransform:"capitalize" }}>{f.ambito?.replace("_"," ")}</td>
+                    <td style={{ padding:"8px 10px", textTransform:"capitalize" }} title={f._ambito_corregido ? `El Excel decía «${f._ambito_corregido.replace("_"," ")}»; se usa el ámbito oficial del distrito` : undefined}>{f.ambito?.replace("_"," ")}{f._ambito_corregido && <span style={{ color:"var(--bzt-B45309, #B45309)", fontWeight:700, textTransform:"none" }}> · corregido</span>}</td>
                     <td style={{ padding:"8px 10px" }}>{f.tipo_servicio||"—"}</td>
                     <td style={{ padding:"8px 10px" }}>
                       {f.errores.length===0
@@ -1276,8 +1382,22 @@ export function ModalCargaMasiva({ repartidores, empresas, tarifariosCliente, ta
 }
 
 // Modal detalle pedido
-export function ModalDetallePedido({ pedido: p, repartidores, onClose, onRefresh, toast }) {
+export function ModalDetallePedido({ pedido: p, pedidos=[], repartidores, onClose, onRefresh, toast }) {
   const rep = repartidores.find(r=>r.id===p.repartidor_id);
+  const tipo = tipoDe(p); const T = TIPOS_OPERACION[tipo];
+  const dOp = p.datos_operacion || {};
+  // Recolección: sus entregas vinculadas · Entrega: la recolección que la recogió
+  const hijos = tipo==="recoleccion" ? pedidos.filter(x => x.recoleccion_id===p.id) : [];
+  const madre = p.recoleccion_id ? pedidos.find(x => x.id===p.recoleccion_id) : null;
+  const [repEntrega, setRepEntrega] = useState("");
+  const asignarEntregas = async () => {
+    const r = repartidores.find(x=>x.id===repEntrega); if (!r) { toast("Elige el conductor responsable de las entregas","error"); return; }
+    const ids = hijos.filter(h => h.estado==="sin_asignar" && (h.recolectado_at || p.estado==="entregado")).map(h=>h.id);
+    if (!ids.length) { toast("No hay entregas recolectadas pendientes de asignar","error"); return; }
+    const { error } = await sb.from("pedidos").update({ repartidor_id:r.id, estado:"asignado", fecha_asignacion:new Date().toISOString() }).in("id", ids);
+    if (error) { toast("Error: "+error.message,"error"); return; }
+    toast(`${ids.length} entrega${ids.length===1?"":"s"} asignada${ids.length===1?"":"s"} a ${r.nombres} ${r.apellidos} ✓`); onRefresh();
+  };
   const [direccion, setDireccion] = useState(p.dest_direccion||"");
   const [distrito, setDistrito] = useState(p.dest_distrito||"");
   const [latManual, setLatManual] = useState(p.dest_lat||"");
@@ -1335,7 +1455,7 @@ export function ModalDetallePedido({ pedido: p, repartidores, onClose, onRefresh
         <div style={{ display:"flex", justifyContent:"space-between", marginBottom:20 }}>
           <div>
             <div style={{ fontSize:20, fontWeight:800, color:B.navy }}>{p.omd}</div>
-            <div style={{ marginTop:4 }}><Chip estado={p.estado} size="lg"/></div>
+            <div style={{ marginTop:4, display:"flex", gap:6, alignItems:"center", flexWrap:"wrap" }}><EtiquetaTipo tipo={tipo} siempre size={11}/><Chip estado={p.estado} tipo={tipo} size="lg"/></div>
           </div>
           <button onClick={onClose} style={{ background:"none", border:"none", fontSize:20,
             color:B.textSec, cursor:"pointer" }}>✕</button>
@@ -1366,7 +1486,7 @@ export function ModalDetallePedido({ pedido: p, repartidores, onClose, onRefresh
               <div style={{ borderRadius:10, padding:"10px 14px", background:"var(--bzf-ECFDF5, #ECFDF5)",
                 border:`1.5px solid ${B.green}` }}>
                 <div style={{ fontSize:11, fontWeight:700, color:B.green }}>
-                  Entregado {p.recibido_por && `— a ${p.recibido_por}`}
+                  {T.ok} {p.recibido_por && `— ${tipo==="entrega" ? "a " : "por "}${p.recibido_por}`}
                 </div>
                 <div style={{ fontSize:9, color:B.textMut, marginTop:2 }}>{fmt.fecha(p.fecha_entrega)}</div>
                 {p.comentario_entrega && <div style={{ fontSize:10, color:"var(--bzt-065F46, #065F46)", marginTop:4, fontStyle:"italic" }}>{p.comentario_entrega}</div>}
@@ -1375,7 +1495,7 @@ export function ModalDetallePedido({ pedido: p, repartidores, onClose, onRefresh
               <div style={{ borderRadius:10, padding:"10px 14px", background:"var(--bzf-FEF2F2, #FEF2F2)",
                 border:`1.5px solid ${B.red}` }}>
                 <div style={{ fontSize:11, fontWeight:700, color:B.red }}>
-                  No entregado {p.motivo_no_entrega && `— ${p.motivo_no_entrega}`}
+                  {T.fail} {p.motivo_no_entrega && `— ${p.motivo_no_entrega}`}
                 </div>
                 <div style={{ fontSize:9, color:B.textMut, marginTop:2 }}>{fmt.fecha(p.fecha_entrega)}</div>
                 {p.comentario_no_entrega && <div style={{ fontSize:10, color:"var(--bzt-991B1B, #991B1B)", marginTop:4, fontStyle:"italic" }}>{p.comentario_no_entrega}</div>}
@@ -1384,10 +1504,48 @@ export function ModalDetallePedido({ pedido: p, repartidores, onClose, onRefresh
           </div>
         )}
 
+        {/* Datos propios del tipo de operación */}
+        {(tipo!=="entrega" || madre || p.recolectado_at) && (
+          <div style={{ border:`1px solid ${B.border}`, borderLeft:`4px solid ${T.color}`, borderRadius:10, padding:"12px 14px", marginBottom:18 }}>
+            <div style={{ fontSize:11, fontWeight:700, color:B.navy, textTransform:"uppercase", letterSpacing:"0.8px", marginBottom:8 }}>{tipo==="entrega" ? "Recolección" : T.label} · código {T.cod}</div>
+            {tipo==="entrega" && <div style={{ fontSize:13, color:B.textPri }}>{p.recolectado_at ? <>Recolectado el <b>{fmt.fechaHora(p.recolectado_at)}</b></> : "Pendiente de recolección"}{madre ? <> en <b>{madre.omd}</b></> : null}.</div>}
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:"6px 16px", fontSize:12.5 }}>
+              {[["Bultos esperados", dOp.bultos_esperados], ["Bultos recogidos", dOp.bultos_recogidos], ["Producto a retirar", dOp.producto_retiro],
+                ["Motivo de la devolución", dOp.motivo_devolucion], ["Estado del producto", dOp.estado_producto], ["Entregó / recibió", [dOp.entregado_por, dOp.dni && `DNI ${dOp.dni}`].filter(Boolean).join(" · ")],
+                ["Diferencia de bultos", dOp.diferencia_motivo]].filter(([,v])=>v!=null && v!=="").map(([k,v]) => (
+                <div key={k}><div style={{ fontSize:10, color:B.textMut }}>{k}</div><div style={{ color:B.textPri, fontWeight:500 }}>{String(v)}</div></div>))}
+            </div>
+            {(tipo==="inversa" || tipo==="cambio") && (
+              <div style={{ marginTop:10, fontSize:12.5, color:B.textSec }}>Almacén Boaz: <b style={{ color:B.textPri }}>{p.almacen_estado==="en_almacen" ? `En almacén desde ${fmt.fechaHora(p.almacen_ingreso_at)}` : p.almacen_estado==="devuelto" ? `Devuelto al cliente el ${fmt.fechaHora(p.almacen_devuelto_at)}${p.almacen_devuelto_a?` (${p.almacen_devuelto_a})`:""}` : p.almacen_estado==="por_recibir" ? "Retirado, por recibir en almacén" : "Aún no retirado"}</b></div>
+            )}
+            {tipo==="recoleccion" && (
+              <div style={{ marginTop:10 }}>
+                <div style={{ fontSize:12.5, fontWeight:700, color:B.textPri, marginBottom:6 }}>Entregas vinculadas ({hijos.length}) · {hijos.filter(h=>h.recolectado_at).length} recolectadas</div>
+                {hijos.length>0 && <div style={{ maxHeight:150, overflowY:"auto", border:`1px solid ${B.border}`, borderRadius:8 }}>
+                  {hijos.map(h => { const rh = repartidores.find(r=>r.id===h.repartidor_id); return (
+                    <div key={h.id} style={{ display:"flex", gap:8, alignItems:"center", padding:"5px 10px", fontSize:12, borderBottom:`1px solid ${B.border}` }}>
+                      <b style={{ color:B.navy }}>{h.omd}</b><span style={{ color:B.textMut, flex:1 }}>{h.dest_distrito||""}</span>
+                      <span style={{ color: h.recolectado_at ? "var(--bzt-0F766E, #0F766E)" : B.textMut, fontWeight:600 }}>{h.recolectado_at ? "Recolectado" : "Pendiente"}</span>
+                      <span style={{ color:B.textSec }}>{rh ? `${rh.nombres} ${rh.apellidos}` : "Sin conductor"}</span>
+                    </div>); })}
+                </div>}
+                {hijos.some(h => h.estado==="sin_asignar") && (
+                  <div style={{ display:"flex", gap:8, marginTop:10, alignItems:"center", flexWrap:"wrap" }}>
+                    <span style={{ fontSize:12.5, color:B.textSec }}>Conductor responsable de las entregas:</span>
+                    <select style={{ ...inp, width:"auto", flex:"1 1 160px" }} value={repEntrega} onChange={e=>setRepEntrega(e.target.value)}>
+                      <option value="">— Elegir —</option>{repartidores.filter(r=>r.activo).map(r=><option key={r.id} value={r.id}>{r.nombres} {r.apellidos}</option>)}
+                    </select>
+                    <BtnPri onClick={asignarEntregas} disabled={p.estado!=="entregado" && !hijos.some(h=>h.recolectado_at)} title={p.estado!=="entregado" ? "Se habilita cuando la recolección se completa" : ""}>Asignar entregas</BtnPri>
+                  </div>)}
+              </div>
+            )}
+          </div>
+        )}
+
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16 }}>
           <div>
             <div style={{ fontSize:11, fontWeight:700, color:B.navy, textTransform:"uppercase",
-              letterSpacing:"0.8px", marginBottom:10, paddingBottom:6, borderBottom:`1px solid ${B.border}` }}>Destinatario</div>
+              letterSpacing:"0.8px", marginBottom:10, paddingBottom:6, borderBottom:`1px solid ${B.border}` }}>{tipo==="recoleccion" ? "Punto de recolección" : tipo==="inversa" ? "Quien devuelve" : "Destinatario"}</div>
             {[["Nombre",p.dest_nombre],["Teléfono",p.dest_telefono],["Dirección",p.dest_direccion],
               ["Distrito",p.dest_distrito],["Referencia",p.dest_referencia||"—"]].map(([k,v])=>(
               <div key={k} style={{ marginBottom:8 }}>
