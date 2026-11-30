@@ -617,7 +617,6 @@ export function ModalTipoServicio({ lineaNegocioId, lineasNegocio, onClose, onSa
 }
 
 export function Configuracion({ onRefresh, toast }) {
-  const ZONAS = ZONAS_LIMA;   // lista oficial (base.jsx)
 
 
   return (
@@ -645,27 +644,6 @@ export function Configuracion({ onRefresh, toast }) {
             </div>
           ))}
         </div>
-      </div>
-
-      {/* Zonas */}
-      <div style={{ background:B.white, border:`1px solid ${B.border}`,
-        borderRadius:12, padding:20, boxShadow:"0 1px 2px #0D1E3D0D", gridColumn:"span 2" }}>
-        <div style={{ fontSize:14, fontWeight:800, color:B.navy, marginBottom:16,
-          paddingBottom:8, borderBottom:`2px solid ${B.gold}` }}>Zonas de cobertura</div>
-        <div style={{ fontSize:12, color:B.textSec, marginBottom:14 }}>Vigentes desde el {fmt.fecha(ZONAS_VIGENCIA)}: <b>Lima</b> y <b>Rímac</b> pasaron de Urbano a Semi Urbano. Los pedidos registrados antes de esa fecha conservan su ámbito y su tarifa.</div>
-        {Object.entries(ZONAS).map(([ambito,distritos])=>(
-          <div key={ambito} style={{ marginBottom:16 }}>
-            <div style={{ fontSize:11, fontWeight:700, color:B.navy, textTransform:"capitalize",
-              marginBottom:6 }}>{ambito.replace("_"," ")}</div>
-            <div style={{ display:"flex", flexWrap:"wrap", gap:4 }}>
-              {distritos.map(d=>(
-                <span key={d} style={{ fontSize:10, background:`${alfa(B.navy,"10")}`,
-                  color:B.navy, padding:"2px 8px", borderRadius:10,
-                  border:`1px solid ${alfa(B.navy,"22")}` }}>{d}</span>
-              ))}
-            </div>
-          </div>
-        ))}
       </div>
 
       <div style={{ background:B.white, border:`1px solid ${B.border}`,
@@ -711,6 +689,32 @@ export function Configuracion({ onRefresh, toast }) {
 // líneas de negocio + tipos de servicio, y tarifarios negociados
 // por cliente. Todo el tema de precios en un solo lugar.
 // ══════════════════════════════════════════════════════════════
+// Zonas de cobertura oficiales: definen el ámbito (y la tarifa base) de cada distrito
+function ZonasCobertura() {
+  const ZONAS = ZONAS_LIMA;
+  return (
+      <div style={{ background:B.white, border:`1px solid ${B.border}`,
+        borderRadius:12, padding:20, boxShadow:"0 1px 2px #0D1E3D0D", gridColumn:"span 2" }}>
+        <div style={{ fontSize:14, fontWeight:800, color:B.navy, marginBottom:16,
+          paddingBottom:8, borderBottom:`2px solid ${B.gold}` }}>Zonas de cobertura<Ayuda k="ambito"/></div>
+        <div style={{ fontSize:12, color:B.textSec, marginBottom:14 }}>Vigentes desde el {fmt.fecha(ZONAS_VIGENCIA)}: <b>Lima</b> y <b>Rímac</b> pasaron de Urbano a Semi Urbano. Los pedidos registrados antes de esa fecha conservan su ámbito y su tarifa.</div>
+        {Object.entries(ZONAS).map(([ambito,distritos])=>(
+          <div key={ambito} style={{ marginBottom:16 }}>
+            <div style={{ fontSize:11, fontWeight:700, color:B.navy, textTransform:"capitalize",
+              marginBottom:6 }}>{({ urbano:"Urbano", semi_urbano:"Semi Urbano", periferico:"Periférico" })[ambito] || ambito} <span style={{ color:B.textMut, fontWeight:500, textTransform:"none" }}>({distritos.length} distritos)</span></div>
+            <div style={{ display:"flex", flexWrap:"wrap", gap:4 }}>
+              {distritos.map(d=>(
+                <span key={d} style={{ fontSize:10, background:`${alfa(B.navy,"10")}`,
+                  color:B.navy, padding:"2px 8px", borderRadius:10,
+                  border:`1px solid ${alfa(B.navy,"22")}` }}>{d}</span>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+  );
+}
+
 export function Catalogo({ onIr, tarifasDistrito=[], lineasNegocio, tiposServicio, tarifarioEstandar, tarifarioVehiculoEstandar, recargoFeriadoPct, empresas=[], tarifariosCliente=[], tarifarioVehiculoCliente=[], tarifasViajeCliente=[], tarifarioViajeEstandar=[], onRefresh, toast }) {
   const [modalTarCli, setModalTarCli] = useState(null);
   const [modalTarVeh, setModalTarVeh] = useState(null);
@@ -770,6 +774,8 @@ export function Catalogo({ onIr, tarifasDistrito=[], lineasNegocio, tiposServici
           </BtnPri>
         </div>
       </div>
+
+      <ZonasCobertura/>
 
       {/* Tarifario estándar por pedido (editable) */}
       <div style={{ background:B.white, border:`1px solid ${B.border}`,
