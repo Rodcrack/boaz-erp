@@ -1,6 +1,6 @@
 // BOAZ ERP — módulo "clientes" (parte de BoazERP; ver src/BoazERP.jsx)
 import { useState, useEffect, useCallback, useRef, useMemo, Fragment } from "react";
-import { Ayuda, B, BtnIco, BtnPri, BtnSec, Buscador, CARD, EstadoVacio, Ico, TAB_CONT, TAB_SEG, Tabs, XLSX, ZONAS_LIMA, asegurarXLSX, fmt, inp, lbl, normDist, obtenerTarifaEstandar, sb } from "./base.jsx";
+import { Ayuda, B, BtnIco, BtnPri, BtnSec, Buscador, CARD, EstadoVacio, Ico, diaLocal, TAB_CONT, TAB_SEG, Tabs, XLSX, ZONAS_LIMA, asegurarXLSX, fmt, inp, lbl, normDist, obtenerTarifaEstandar, sb } from "./base.jsx";
 
 // ══════════════════════════════════════════════════════════════
 // MÓDULO 3: REPARTIDORES
@@ -837,6 +837,17 @@ export function ModalTarifarioCliente({ empresa, tarifasDistrito=[], tarifariosC
   const [servicioTab, setServicioTab] = useState("ambos");
   const [valores, setValores] = useState(construirInicial());
   const [guardando, setGuardando] = useState(false);
+  // Desde qué día rige un cambio (nunca antes de hoy: los pedidos ya registrados no cambian)
+  const [rigeDesde, setRigeDesde] = useState(diaLocal());
+  const [historial, setHistorial] = useState(null); // null = cargando · [] = sin cambios · false = falta el SQL
+  const [verHist, setVerHist] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    sb.from("tarifarios_cliente_historial").select("*").eq("empresa_id", empresa.id).order("cambiado_at", { ascending:false }).limit(200)
+      .then(({ data, error }) => { if (vivo) setHistorial(error ? false : (data||[])); });
+    return () => { vivo = false; };
+  }, [empresa.id]);
+  const filaActual = (ambito, srvDb) => tarifariosCliente.find(t=>t.empresa_id===empresa.id && t.ambito===ambito && (t.tipo_servicio||null)===srvDb);
 
   const set = (ambito, campo, valor) => setValores(p=>({
     ...p, [servicioTab]: { ...p[servicioTab], [ambito]: { ...p[servicioTab][ambito], [campo]:valor } },
@@ -870,21 +881,33 @@ export function ModalTarifarioCliente({ empresa, tarifasDistrito=[], tarifariosC
   };
 
   const guardar = async () => {
+    if (!rigeDesde || rigeDesde < diaLocal()) { toast("La fecha de vigencia no puede ser anterior a hoy: así los pedidos ya registrados conservan su tarifa","error"); return; }
     setGuardando(true);
+    let cambios = 0; const errores = [];
+    const num = (x) => Math.round((parseFloat(x)||0)*100)/100;
     for (const s of SERVICIOS) {
       for (const a of AMBITOS) {
         const v = valores[s.id][a.id];
         const completo = v.xs!=="" && v.s!=="" && v.m!=="";
         if (!completo) continue; // sin personalizar, no se guarda (usa el genérico)
-        await sb.from("tarifarios_cliente").upsert({
-          empresa_id: empresa.id, ambito: a.id, tipo_servicio: s.db,
-          tarifa_xs: parseFloat(v.xs), tarifa_s: parseFloat(v.s), tarifa_m: parseFloat(v.m),
-          extra_kg: parseFloat(v.extra)||1, activo: v.activo,
-        }, { onConflict: "empresa_id,ambito,tipo_servicio" });
+        const datos = { tarifa_xs:num(v.xs), tarifa_s:num(v.s), tarifa_m:num(v.m), extra_kg: v.extra==="" || v.extra==null ? 1 : num(v.extra), activo: v.activo };
+        const actual = filaActual(a.id, s.db);
+        if (actual && ["tarifa_xs","tarifa_s","tarifa_m","extra_kg","activo"].every(k => String(actual[k] ?? "") === String(datos[k] ?? (k==="extra_kg" ? 1 : "")))) continue; // sin cambios
+        // Se actualiza por cliente + ámbito + servicio (el «aplica a ambos» va con servicio vacío)
+        let q = sb.from("tarifarios_cliente").update({ ...datos, vigente_desde: rigeDesde }).eq("empresa_id", empresa.id).eq("ambito", a.id);
+        q = s.db ? q.eq("tipo_servicio", s.db) : q.is("tipo_servicio", null);
+        const { data:act, error } = await q.select("id");
+        if (error) { errores.push(error.message); continue; }
+        if (!act || act.length===0) {
+          const { error:e2 } = await sb.from("tarifarios_cliente").insert({ empresa_id: empresa.id, ambito: a.id, tipo_servicio: s.db, ...datos, vigente_desde: rigeDesde });
+          if (e2) { errores.push(e2.message); continue; }
+        }
+        cambios++;
       }
     }
     setGuardando(false);
-    toast("Tarifario guardado ✓");
+    if (errores.length) { toast(/vigente_desde/.test(errores[0]) ? "Falta ejecutar tarifario_vigencias_boaz.sql en Supabase" : "No se pudo guardar: "+errores[0], "error"); return; }
+    toast(cambios ? `Tarifario guardado ✓ — ${cambios} tarifa${cambios===1?"":"s"} rige${cambios===1?"":"n"} desde el ${fmt.fecha(rigeDesde)}` : "No había cambios que guardar");
     onSaved();
     onClose();
   };
@@ -932,6 +955,7 @@ export function ModalTarifarioCliente({ empresa, tarifasDistrito=[], tarifariosC
               <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:10 }}>
                 <div style={{ fontSize:13, fontWeight:700, color:B.navy }}>
                   {a.label} {completo && <span style={{ color: v.activo?B.green:B.textMut, fontSize:11 }}>· {v.activo?"activo":"inactivo"}</span>}
+                  {(() => { const f = filaActual(a.id, SERVICIOS.find(x=>x.id===servicioTab).db); return f && f.vigente_desde ? <span style={{ color:B.textMut, fontSize:11, fontWeight:500 }}> · vigente desde {fmt.fecha(f.vigente_desde)}</span> : null; })()}
                 </div>
                 <div style={{ display:"flex", alignItems:"center", gap:12 }}>
                   <button onClick={()=>cargarDesdeEstandar(a.id)}
@@ -968,7 +992,50 @@ export function ModalTarifarioCliente({ empresa, tarifasDistrito=[], tarifariosC
           );
         })}
 
-        <div style={{ display:"flex", gap:10, justifyContent:"flex-end", marginTop:8 }}>
+        <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap", background:"var(--bzf-EFF6FF, #EFF6FF)", border:"1px solid var(--bzl-BFDBFE, #BFDBFE)", borderRadius:10, padding:"10px 14px", marginTop:4 }}>
+          <Ico n="calendar" size={17} color={B.blue}/>
+          <label style={{ fontSize:13, fontWeight:700, color:B.textPri }}>Los cambios rigen desde</label>
+          <input type="date" min={diaLocal()} value={rigeDesde} onChange={e=>setRigeDesde(e.target.value)} style={{ ...inp, width:160, background:B.white }}/>
+          <span style={{ fontSize:11.5, color:B.textSec, flex:"1 1 220px" }}>Los pedidos registrados antes de esa fecha conservan la tarifa anterior, incluso si se recalculan.</span>
+        </div>
+
+        <div style={{ marginTop:14, border:`1px solid ${B.border}`, borderRadius:10 }}>
+          <button onClick={()=>setVerHist(v=>!v)} style={{ width:"100%", display:"flex", alignItems:"center", gap:8, padding:"10px 14px", background:"none", border:"none", cursor:"pointer", fontSize:13, fontWeight:700, color:B.navy }}>
+            <Ico n="clock" size={16}/> Historial de cambios {Array.isArray(historial) && <span style={{ color:B.textMut, fontWeight:500 }}>({historial.length})</span>}
+            <Ico n={verHist ? "chevup" : "chevdown"} size={16} style={{ marginLeft:"auto" }}/>
+          </button>
+          {verHist && (
+            <div style={{ borderTop:`1px solid ${B.border}`, maxHeight:260, overflowY:"auto" }}>
+              {historial===null && <div style={{ padding:12, fontSize:12.5, color:B.textMut }}>Cargando…</div>}
+              {historial===false && <div style={{ padding:12, fontSize:12.5, color:"var(--bzt-B45309, #B45309)" }}>Para guardar el historial falta ejecutar <b>tarifario_vigencias_boaz.sql</b> en Supabase.</div>}
+              {Array.isArray(historial) && historial.length===0 && <div style={{ padding:12, fontSize:12.5, color:B.textMut }}>Aún no hay cambios registrados para este cliente.</div>}
+              {Array.isArray(historial) && historial.map(h => {
+                const nombreA = (AMBITOS.find(x=>x.id===h.ambito)||{}).label || h.ambito;
+                const nombreS = (SERVICIOS.find(x=>x.db===(h.tipo_servicio||null))||{}).label || h.tipo_servicio;
+                const txt = (o) => o ? `${fmt.sol(o.tarifa_xs)} · ${fmt.sol(o.tarifa_s)} · ${fmt.sol(o.tarifa_m)} · +${fmt.sol(o.extra_kg)}/kg${o.activo===false ? " (inactivo)" : ""}` : "—";
+                const nuevo = h.valores_nuevos;
+                return (
+                  <div key={h.id} style={{ padding:"9px 14px", borderBottom:`1px solid ${B.border}`, fontSize:12.5 }}>
+                    <div style={{ display:"flex", gap:8, flexWrap:"wrap", alignItems:"baseline" }}>
+                      <b style={{ color:B.textPri }}>{fmt.fecha(h.cambiado_at)} {fmt.hora(h.cambiado_at)}</b>
+                      <span style={{ color:B.textSec }}>{h.usuario_nombre || h.usuario_email || "—"}</span>
+                      <span style={{ fontSize:11, fontWeight:700, padding:"1px 8px", borderRadius:10, background: h.accion==="modificado" ? "var(--bzf-FFF7ED, #FFF7ED)" : h.accion==="creado" ? "var(--bzf-ECFDF5, #ECFDF5)" : "var(--bzf-FEF2F2, #FEF2F2)", color: h.accion==="modificado" ? "var(--bzt-B45309, #B45309)" : h.accion==="creado" ? "var(--bzt-047857, #047857)" : "var(--bzt-B91C1C, #B91C1C)" }}>{h.accion}</span>
+                      <span style={{ color:B.textMut }}>{nombreA} · {nombreS}</span>
+                    </div>
+                    {h.accion==="modificado" ? (
+                      <div style={{ color:B.textSec, marginTop:3 }}>Antes: {txt(h)} <span style={{ color:B.textMut }}>(hasta {fmt.fecha(h.vigente_hasta)})</span><br/>Ahora: <b style={{ color:B.textPri }}>{txt(nuevo)}</b> <span style={{ color:B.textMut }}>(desde {fmt.fecha(nuevo && nuevo.vigente_desde)})</span></div>
+                    ) : h.accion==="creado" ? (
+                      <div style={{ color:B.textSec, marginTop:3 }}>{txt(h)} <span style={{ color:B.textMut }}>(desde {fmt.fecha(h.vigente_desde)})</span></div>
+                    ) : (
+                      <div style={{ color:B.textSec, marginTop:3 }}>Se eliminó: {txt(h)}</div>
+                    )}
+                  </div>);
+              })}
+            </div>
+          )}
+        </div>
+
+        <div style={{ display:"flex", gap:10, justifyContent:"flex-end", marginTop:12 }}>
           <BtnSec onClick={onClose}>Cerrar</BtnSec>
           <BtnPri onClick={guardar} disabled={guardando}>{guardando?"Guardando...":"Guardar tarifario"}</BtnPri>
         </div>

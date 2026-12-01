@@ -1,7 +1,7 @@
 // BOAZ ERP — entrada principal: inicio de sesión, menú y carga de datos.
 // Los módulos están en la carpeta ./erp/
 import { useState, useEffect, useCallback, useRef, useMemo, Fragment } from "react";
-import { B, EstadoVacio, Ico, ModalCambiarClave, useTema, emailValido, errorAuthEs, traducirError, PaletaComandos, ROLES_ACCESO, Toast, cargarPedidosLiviano, sb, setTarifasDistritoGlobal, traerTodo } from "./erp/base.jsx";
+import { B, EstadoVacio, Ico, ModalCambiarClave, useTema, emailValido, errorAuthEs, traducirError, PaletaComandos, ROLES_ACCESO, Toast, cargarPedidosLiviano, sb, setHistorialTarifasGlobal, setTarifasDistritoGlobal, traerTodo } from "./erp/base.jsx";
 import { Dashboard } from "./erp/dashboard.jsx";
 import { Pedidos } from "./erp/pedidos.jsx";
 import { Clientes, Repartidores } from "./erp/clientes.jsx";
@@ -201,6 +201,9 @@ export default function BoazERP() {
       if(tvj.data) setTarifasViajeCliente(tvj.data);
       if(tvje.data) setTarifarioViajeEstandar(tvje.data);
       if(tdc && tdc.data) { setTarifasDistritoGlobal(tdc.data); setTarifasDistrito(tdc.data); }
+      // Versiones anteriores de los tarifarios por cliente (para recalcular pedidos antiguos con su tarifa de entonces)
+      try { const th = await sb.from("tarifarios_cliente_historial").select("empresa_id,ambito,tipo_servicio,accion,tarifa_xs,tarifa_s,tarifa_m,extra_kg,activo,vigente_desde,vigente_hasta").in("accion",["modificado","eliminado"]);
+        if (!th.error) setHistorialTarifasGlobal(th.data); } catch {}
     } catch(err) { console.error(err); }
     if (!opts.silencioso) setCargando(false);
   }, []);

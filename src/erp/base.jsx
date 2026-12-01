@@ -180,6 +180,28 @@ export const obtenerTarifaEstandar = (ambito, tipoServicio, tarifarioEstandar) =
 // Orden: 1) precio fijo del cliente  2) tarifa del distrito del cliente  3) tarifario por ámbito/servicio/peso
 // (del cliente o, si no tiene, el estándar). Al final se suma el recargo por embalaje si aplica.
 export let TARIFAS_DISTRITO = [];   // lo llena la carga principal del ERP
+// Versiones anteriores de los tarifarios por cliente (tabla tarifarios_cliente_historial)
+export let HISTORIAL_TARIFAS = [];
+export const setHistorialTarifasGlobal = (v) => { HISTORIAL_TARIFAS = (v || []).filter(h => h.accion==="modificado" || h.accion==="eliminado"); };
+// Tarifario del cliente que regía en una fecha: la versión actual si ya estaba vigente,
+// o la versión anterior del historial que cubre esa fecha. Así un cambio de tarifario nunca
+// altera el precio de pedidos registrados antes de que entrara en vigencia.
+export function tarifariosVigentes(tarifariosCliente=[], fecha, historial=HISTORIAL_TARIFAS) {
+  const f = String(fecha || diaLocal()).slice(0,10);
+  const clave = (t) => `${t.empresa_id}|${t.ambito}|${t.tipo_servicio||""}`;
+  const out = [], tomadas = new Set();
+  for (const t of tarifariosCliente) {
+    if (!t.vigente_desde || String(t.vigente_desde).slice(0,10) <= f) { out.push(t); tomadas.add(clave(t)); }
+  }
+  for (const h of historial) {
+    const k = clave(h);
+    if (tomadas.has(k)) continue;
+    const desde = h.vigente_desde ? String(h.vigente_desde).slice(0,10) : null;
+    const hasta = h.vigente_hasta ? String(h.vigente_hasta).slice(0,10) : null;
+    if ((!desde || desde <= f) && hasta && hasta >= f) { out.push({ ...h, _historial:true }); tomadas.add(k); }
+  }
+  return out;
+}
 export const setTarifasDistritoGlobal = (v) => { TARIFAS_DISTRITO = v || []; };
 // Zonas de cobertura oficiales (vigentes desde ZONAS_VIGENCIA). Lima y Rímac pasaron de Urbano a Semi Urbano.
 export const ZONAS_VIGENCIA = "2026-11-30";
@@ -230,7 +252,7 @@ const calcularTarifaPedidoBase = ({ empresa, ambito, tipoServicio, pesoKg, distr
     else aviso = d ? "Este distrito no tiene tarifa propia para el cliente; se usa su tarifario general." : "Elige el distrito para aplicar la tarifa del cliente.";
   }
   if (base==null) {
-    const tc = obtenerTarifaEmpresa(empresa && empresa.id, amb, tipoServicio, tarifariosCliente);
+    const tc = obtenerTarifaEmpresa(empresa && empresa.id, amb, tipoServicio, tarifariosVigentes(tarifariosCliente, fecha));
     const te = obtenerTarifaEstandar(amb, tipoServicio, tarifarioEstandar);
     base = getTarifaSameDay(amb, pesoKg, tc || te);
     origen = tc ? "tarifario negociado con el cliente" : te ? "tarifario estándar" : "tarifario base";
