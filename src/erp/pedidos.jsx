@@ -1,6 +1,6 @@
 // BOAZ ERP — módulo "pedidos" (parte de BoazERP; ver src/BoazERP.jsx)
 import { useState, useEffect, useCallback, useRef, useMemo, Fragment } from "react";
-import { alfa, Ayuda, ALIAS_DISTRITOS, B, BADGE_SERVICIO, ZONAS_LIMA, ambitoDeDistrito, ESTADOS_PRODUCTO, EtiquetaTipo, MOTIVOS_DEVOLUCION, TIPOS_OPERACION, etiquetaEstado, generarCodigoPedido, normalizarTipoOperacion, tipoDe, BtnIco, BtnPri, BtnSec, Buscador, CARD, Chip, Confirm, ESTADOS_PEDIDO, EstadoVacio, ICONOS_HIST, Ico, TD, TDN, TDS, Tabs, Th, XLSX, agruparHistorial, asegurarXLSX, calcularTarifaPedido, diaLocal, esperar, fmt, geocodificarDireccion, getTarifaSameDay, inp, lbl, sb, usePaginacion } from "./base.jsx";
+import { alfa, Ayuda, ALIAS_DISTRITOS, B, BADGE_SERVICIO, ZONAS_LIMA, ZONAS_VIGENCIA, ambitoDeDistrito, ESTADOS_PRODUCTO, EtiquetaTipo, MOTIVOS_DEVOLUCION, TIPOS_OPERACION, etiquetaEstado, generarCodigoPedido, normalizarTipoOperacion, tipoDe, BtnIco, BtnPri, BtnSec, Buscador, CARD, Chip, Confirm, ESTADOS_PEDIDO, EstadoVacio, ICONOS_HIST, Ico, TD, TDN, TDS, Tabs, Th, XLSX, agruparHistorial, asegurarXLSX, calcularTarifaPedido, diaLocal, esperar, fmt, geocodificarDireccion, getTarifaSameDay, inp, lbl, sb, usePaginacion } from "./base.jsx";
 import { bandaDePeso } from "./ventas.jsx";
 
 // ══════════════════════════════════════════════════════════════
@@ -118,19 +118,37 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
       toast(`${selFilas.length} pedido${selFilas.length===1?"":"s"} asignado${selFilas.length===1?"":"s"} ✓`); setSel(new Set()); onRefresh();
     }});
   };
+  // Recalcula la tarifa con el tarifario que regía en la fecha de cada pedido.
+  // En pedidos desde la vigencia de las zonas nuevas, además corrige el ámbito según el distrito
+  // (p. ej. «Cercado de Lima» cargado como Urbano pasa a Semi Urbano). Los pedidos facturados no se tocan.
   const masivoTarifa = () => {
     if (!selFilas.length) return;
-    setConfirmar({ msg:`Se recalculará la tarifa de ${selFilas.length} pedido${selFilas.length===1?"":"s"} con el tarifario vigente de su cliente. Los pedidos que ya están en una factura no deberían recalcularse.`, ok: async () => {
+    const facturados = selFilas.filter(p => p.factura_id);
+    const aRecalcular = selFilas.filter(p => !p.factura_id);
+    if (!aRecalcular.length) { toast("Los pedidos seleccionados ya están en una factura: su tarifa no se recalcula. Si hay un error, anula la factura primero.","error"); return; }
+    setConfirmar({ msg:`Se recalculará la tarifa de ${aRecalcular.length} pedido${aRecalcular.length===1?"":"s"} con el tarifario que regía en su fecha de registro. En los registrados desde el ${fmt.fecha(ZONAS_VIGENCIA)} también se corrige el ámbito según el distrito.${facturados.length ? ` ${facturados.length} pedido${facturados.length===1?"":"s"} ya facturado${facturados.length===1?"":"s"} no se tocará${facturados.length===1?"":"n"}.` : ""}`, ok: async () => {
       const grupos = {};
-      for (const p of selFilas) {
-        const c = calcularTarifaPedido({ empresa:(empresas||[]).find(e=>e.id===p.empresa_id)||null, ambito:p.ambito, tipoServicio:p.tipo_servicio, pesoKg:parseFloat(p.peso_kg), distrito:p.dest_distrito, embalaje:!!p.con_embalaje, tipoOperacion:tipoDe(p), fecha:p.created_at ? diaLocal(new Date(p.created_at)) : null }, tarifariosCliente, tarifarioEstandar);
-        (grupos[c.tarifa] || (grupos[c.tarifa] = [])).push(p.id);
+      let ambitosCorregidos = 0, cambiaron = 0;
+      for (const p of aRecalcular) {
+        const fecha = p.created_at ? diaLocal(new Date(p.created_at)) : null;
+        const ambDist = fecha && fecha >= ZONAS_VIGENCIA ? ambitoDeDistrito(p.dest_distrito, fecha) : null;
+        const ambito = ambDist || p.ambito;
+        const c = calcularTarifaPedido({ empresa:(empresas||[]).find(e=>e.id===p.empresa_id)||null, ambito, tipoServicio:p.tipo_servicio, pesoKg:parseFloat(p.peso_kg), distrito:p.dest_distrito, embalaje:!!p.con_embalaje, tipoOperacion:tipoDe(p), fecha }, tarifariosCliente, tarifarioEstandar);
+        const corrige = ambDist && ambDist!==p.ambito;
+        if (corrige) ambitosCorregidos++;
+        if (corrige || Math.abs((parseFloat(p.tarifa_s)||0) - c.tarifa) > 0.001) cambiaron++;
+        const k = `${c.tarifa}|${corrige ? ambDist : ""}`;
+        (grupos[k] || (grupos[k] = [])).push(p.id);
       }
       let error = null;
-      for (const t in grupos) { if (error) break; ({ error } = await sb.from("pedidos").update({ tarifa_s: parseFloat(t) }).in("id", grupos[t])); }
+      for (const k in grupos) {
+        if (error) break;
+        const [t, amb] = k.split("|");
+        ({ error } = await sb.from("pedidos").update({ tarifa_s: parseFloat(t), ...(amb ? { ambito: amb } : {}) }).in("id", grupos[k]));
+      }
       setConfirmar(null);
       if (error) { toast("Error: "+error.message,"error"); return; }
-      toast(`Tarifa recalculada en ${selFilas.length} pedido${selFilas.length===1?"":"s"} ✓`); setSel(new Set()); onRefresh();
+      toast(`Tarifa recalculada en ${aRecalcular.length} pedido${aRecalcular.length===1?"":"s"} ✓ · ${cambiaron} cambiaron${ambitosCorregidos ? ` · ${ambitosCorregidos} con ámbito corregido según su distrito` : ""}`); setSel(new Set()); onRefresh();
     }});
   };
   const exportarPedidos = async (filas) => {
