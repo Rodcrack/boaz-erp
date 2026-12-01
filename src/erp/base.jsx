@@ -216,7 +216,12 @@ const ZONAS_LIMA_ANTERIOR = {
   semi_urbano: ["Callao","Ate","Independencia","La Molina","Los Olivos","San Juan de Lurigancho","San Juan de Miraflores","San Martín de Porres","Santa Anita","Villa El Salvador","Villa María del Triunfo"],
   periferico: ["Comas","Ventanilla","Carabayllo","Lurigancho-Chosica","Lurín","Pachacámac","Puente Piedra"],
 };
-export const normDist = (t) => (t||"").toString().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ").trim();
+// Otros nombres con que los clientes escriben un mismo distrito (se reconocen como el distrito oficial)
+export const ALIAS_DISTRITOS = { "Lima": ["Cercado de Lima", "Lima Cercado", "Cercado", "Lima Centro"] };
+const _baseNorm = (t) => (t||"").toString().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[.,]/g," ").replace(/\s+/g," ").trim();
+const _ALIAS = {}; for (const [oficial, otros] of Object.entries(ALIAS_DISTRITOS)) for (const o of otros) _ALIAS[_baseNorm(o)] = _baseNorm(oficial);
+// Normaliza un distrito para compararlo: sin tildes ni mayúsculas, y con sus alias convertidos al nombre oficial
+export const normDist = (t) => { const n = _baseNorm(t); return _ALIAS[n] || n; };
 // Ámbito de un distrito según la fecha del pedido (sin fecha = hoy)
 export const ambitoDeDistrito = (d, fecha) => {
   const n = normDist(d); if (!n) return null;

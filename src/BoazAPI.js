@@ -18,7 +18,7 @@ const TARIFAS = {
 // ── ZONAS (vigentes desde el 30/11/2026: Lima y Rímac pasan a Semi Urbano) ──
 const ZONAS = {
   urbano: ["barranco","breña","chorrillos","el agustino","jesús maría","la victoria","lince","magdalena del mar","miraflores","pueblo libre","san borja","san isidro","san luis","san miguel","santiago de surco","surquillo"],
-  semi_urbano: ["lima","rímac","callao","bellavista","carmen de la legua reynoso","la perla","la punta","ate","independencia","la molina","los olivos","san juan de lurigancho","san juan de miraflores","san martín de porres","santa anita","villa el salvador","villa maría del triunfo"],
+  semi_urbano: ["lima","cercado de lima","lima cercado","cercado","rímac","callao","bellavista","carmen de la legua reynoso","la perla","la punta","ate","independencia","la molina","los olivos","san juan de lurigancho","san juan de miraflores","san martín de porres","santa anita","villa el salvador","villa maría del triunfo"],
   periferico: ["comas","ventanilla","mi perú","ancón","carabayllo","chaclacayo","cieneguilla","lurigancho-chosica","lurín","pachacámac","puente piedra"],
 };
 

@@ -1,6 +1,6 @@
 // BOAZ ERP — módulo "pedidos" (parte de BoazERP; ver src/BoazERP.jsx)
 import { useState, useEffect, useCallback, useRef, useMemo, Fragment } from "react";
-import { alfa, Ayuda, B, BADGE_SERVICIO, ZONAS_LIMA, ambitoDeDistrito, ESTADOS_PRODUCTO, EtiquetaTipo, MOTIVOS_DEVOLUCION, TIPOS_OPERACION, etiquetaEstado, generarCodigoPedido, normalizarTipoOperacion, tipoDe, BtnIco, BtnPri, BtnSec, Buscador, CARD, Chip, Confirm, ESTADOS_PEDIDO, EstadoVacio, ICONOS_HIST, Ico, TD, TDN, TDS, Tabs, Th, XLSX, agruparHistorial, asegurarXLSX, calcularTarifaPedido, diaLocal, esperar, fmt, geocodificarDireccion, getTarifaSameDay, inp, lbl, sb, usePaginacion } from "./base.jsx";
+import { alfa, Ayuda, ALIAS_DISTRITOS, B, BADGE_SERVICIO, ZONAS_LIMA, ambitoDeDistrito, ESTADOS_PRODUCTO, EtiquetaTipo, MOTIVOS_DEVOLUCION, TIPOS_OPERACION, etiquetaEstado, generarCodigoPedido, normalizarTipoOperacion, tipoDe, BtnIco, BtnPri, BtnSec, Buscador, CARD, Chip, Confirm, ESTADOS_PEDIDO, EstadoVacio, ICONOS_HIST, Ico, TD, TDN, TDS, Tabs, Th, XLSX, agruparHistorial, asegurarXLSX, calcularTarifaPedido, diaLocal, esperar, fmt, geocodificarDireccion, getTarifaSameDay, inp, lbl, sb, usePaginacion } from "./base.jsx";
 import { bandaDePeso } from "./ventas.jsx";
 
 // ══════════════════════════════════════════════════════════════
@@ -612,7 +612,7 @@ export function ModalNuevoPedido({ pedidos=[], repartidores, empresas, tarifario
           <Field label="Distrito">
             <select style={inp} value={f.dest_distrito} onChange={e=>setF(p=>({...p,dest_distrito:e.target.value}))}>
               <option value="">— Selecciona —</option>
-              {(ZONAS[f.ambito]||[]).map(z=><option key={z} value={z}>{z}</option>)}
+              {(ZONAS[f.ambito]||[]).map(z=><option key={z} value={z}>{z}{ALIAS_DISTRITOS[z] ? ` (${ALIAS_DISTRITOS[z][0]})` : ""}</option>)}
             </select>
           </Field>
         </Row>

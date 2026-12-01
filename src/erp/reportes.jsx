@@ -1,6 +1,6 @@
 // BOAZ ERP — módulo "reportes" (parte de BoazERP; ver src/BoazERP.jsx)
 import { useState, useEffect, useCallback, useRef, useMemo, Fragment } from "react";
-import { alfa, Ayuda, B, BtnPri, BtnSec, CARD, Ico, Kpi, Tabs, ZONAS_LIMA, ZONAS_VIGENCIA, fmt, inp, lbl, sb } from "./base.jsx";
+import { alfa, Ayuda, B, BtnPri, BtnSec, CARD, Ico, Kpi, Tabs, ALIAS_DISTRITOS, ZONAS_LIMA, ZONAS_VIGENCIA, fmt, inp, lbl, sb } from "./base.jsx";
 import { ModalTarifarioCliente, ModalTarifarioEstandar, ModalTarifarioVehiculo, ModalTarifarioVehiculoEstandar, ModalTarifarioViaje, modalidadesDe } from "./clientes.jsx";
 import { TIPOS_SERVICIO } from "./ventas.jsx";
 
@@ -697,7 +697,7 @@ function ZonasCobertura() {
         borderRadius:12, padding:20, boxShadow:"0 1px 2px #0D1E3D0D", gridColumn:"span 2" }}>
         <div style={{ fontSize:14, fontWeight:800, color:B.navy, marginBottom:16,
           paddingBottom:8, borderBottom:`2px solid ${B.gold}` }}>Zonas de cobertura<Ayuda k="ambito"/></div>
-        <div style={{ fontSize:12, color:B.textSec, marginBottom:14 }}>Vigentes desde el {fmt.fecha(ZONAS_VIGENCIA)}: <b>Lima</b> y <b>Rímac</b> pasaron de Urbano a Semi Urbano. Los pedidos registrados antes de esa fecha conservan su ámbito y su tarifa.</div>
+        <div style={{ fontSize:12, color:B.textSec, marginBottom:14 }}>Vigentes desde el {fmt.fecha(ZONAS_VIGENCIA)}: <b>Lima</b> y <b>Rímac</b> pasaron de Urbano a Semi Urbano. Los pedidos registrados antes de esa fecha conservan su ámbito y su tarifa. «Cercado de Lima» se reconoce como Lima.</div>
         {Object.entries(ZONAS).map(([ambito,distritos])=>(
           <div key={ambito} style={{ marginBottom:16 }}>
             <div style={{ fontSize:11, fontWeight:700, color:B.navy, textTransform:"capitalize",
@@ -706,7 +706,7 @@ function ZonasCobertura() {
               {distritos.map(d=>(
                 <span key={d} style={{ fontSize:10, background:`${alfa(B.navy,"10")}`,
                   color:B.navy, padding:"2px 8px", borderRadius:10,
-                  border:`1px solid ${alfa(B.navy,"22")}` }}>{d}</span>
+                  border:`1px solid ${alfa(B.navy,"22")}` }}>{d}{ALIAS_DISTRITOS[d] ? ` (${ALIAS_DISTRITOS[d][0]})` : ""}</span>
               ))}
             </div>
           </div>

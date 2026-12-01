@@ -39,3 +39,26 @@ describe("Carga masiva: el distrito decide el ámbito", () => {
     expect(mapearFilaAdmin({ "Distrito":"Huaral", "Ambito":"periferico" }).ambito).toBe("periferico");
   });
 });
+
+import { normDist, setTarifasDistritoGlobal } from "../src/erp/base.jsx";
+describe("Cercado de Lima es el mismo distrito que Lima", () => {
+  it("se normaliza al nombre oficial", () => {
+    expect(normDist("Cercado de Lima")).toBe("lima");
+    expect(normDist("LIMA CERCADO")).toBe("lima");
+    expect(normDist("Cercado")).toBe("lima");
+    expect(normDist("Lince")).toBe("lince");
+  });
+  it("toma el ámbito de Lima según la fecha", () => {
+    expect(ambitoDeDistrito("Cercado de Lima", "2026-12-01")).toBe("semi_urbano");
+    expect(ambitoDeDistrito("Cercado de Lima", "2026-11-15")).toBe("urbano");
+  });
+  it("usa la tarifa por distrito cargada como «Lima»", () => {
+    setTarifasDistritoGlobal([{ empresa_id:"e9", distrito:"Lima", tarifa:9, activo:true }]);
+    const r = calcularTarifaPedido({ empresa:{ id:"e9", modo_pedido:"distrito" }, distrito:"Cercado de Lima", pesoKg:1 });
+    expect(r.tarifa).toBe(9);
+    setTarifasDistritoGlobal([]);
+  });
+  it("la carga masiva lo pasa a Semi Urbano", () => {
+    expect(mapearFilaAdmin({ "Distrito":"Cercado de Lima", "Ambito":"urbano" }).ambito).toBe("semi_urbano");
+  });
+});
