@@ -1,6 +1,6 @@
 // BOAZ ERP — módulo "ventas" (parte de BoazERP; ver src/BoazERP.jsx)
 import { useState, useEffect, useCallback, useRef, useMemo, Fragment } from "react";
-import { alfa, Ayuda, B, EtiquetaTipo, TIPOS_OPERACION, tipoDe, BtnIco, BtnPri, BtnSec, Buscador, CARD, Cargando, Confirm, EstadoVacio, Etiqueta, Ico, Kpi, KpiDS, TAB_CONT, TAB_SEG, TD, TDN, TDS, Tabs, Th, XLSX, asegurarXLSX, diaLocal, escHTML, fmt, inp, lbl, sb, traerTodo, usePaginacion } from "./base.jsx";
+import { alfa, Ayuda, B, EtiquetaTipo, TIPOS_OPERACION, tipoDe, recalcularTarifasPedidos, revisarTarifaPedido, tarifarioParaMostrar, BtnIco, BtnPri, BtnSec, Buscador, CARD, Cargando, Confirm, EstadoVacio, Etiqueta, Ico, Kpi, KpiDS, TAB_CONT, TAB_SEG, TD, TDN, TDS, Tabs, Th, XLSX, asegurarXLSX, diaLocal, escHTML, fmt, inp, lbl, sb, traerTodo, usePaginacion } from "./base.jsx";
 import { clienteCobraPorPedido } from "./dashboard.jsx";
 import { TIPOS_SERV, cargarServicios, montoAsignacionPendiente } from "./operacion.jsx";
 import { solN } from "./costos.jsx";
@@ -524,7 +524,7 @@ export function agregarHojaServiciosLiq(wb, servicios, { empresa, fechaInicio, f
   linea("TOTAL A FACTURAR", (sub+baseSubtotal)*1.18, true);
 }
 
-export async function generarLiquidacionEntregas({ pedidosOrdenados, empresa, fechaInicio, fechaFin, numeroLiquidacion, toast, servicios=[] }) {
+export async function generarLiquidacionEntregas({ pedidosOrdenados, empresa, fechaInicio, fechaFin, numeroLiquidacion, toast, servicios=[], tarifario=null }) {
   const ExcelJS = await cargarExcelJS();
   if (!ExcelJS) { toast("No se pudo cargar el generador de Excel — revisa tu conexión","error"); return; }
 
@@ -655,28 +655,32 @@ export async function generarLiquidacionEntregas({ pedidosOrdenados, empresa, fe
     filaResumen++;
   });
 
-  // ── Tarifario de referencia ──
-  filaResumen++;
-  ws.getCell(`A${filaResumen}`).value = "TARIFARIO SAME DAY DE REFERENCIA (sin IGV)";
-  ws.getCell(`A${filaResumen}`).font = { bold:true, size:11, color:{ argb:NAVY } };
-  filaResumen++;
-  const filaTarifHead = filaResumen;
-  ["Ámbito","XS (0-1kg)","S (1-3kg)","M (3-7kg)"].forEach((h,i)=>{
-    const c = ws.getCell(filaTarifHead, i+1);
-    c.value = h; c.font = { bold:true, size:9, color:{ argb:WHITE } };
-    c.fill = { type:"pattern", pattern:"solid", fgColor:{ argb:NAVY } };
-    c.border = borde;
-  });
-  [["Urbano",10,13,16],["Semi Urbano",12,15,18],["Periférico",15,18,22]].forEach((fila,i)=>{
-    const f = filaTarifHead + 1 + i;
-    fila.forEach((v,j)=>{
-      const c = ws.getCell(f, j+1);
-      c.value = j===0 ? v : `S/ ${v}`;
-      c.font = { size:9 };
+  // ── Tarifario de referencia: el del cliente vigente al cierre del período (o el estándar si no tiene) ──
+  if (tarifario && tarifario.modo==="tarifario" && tarifario.filas.length) {
+    filaResumen++;
+    ws.getCell(`A${filaResumen}`).value = `${tarifario.propio ? "TARIFARIO DEL CLIENTE" : "TARIFARIO ESTÁNDAR"} VIGENTE AL ${fmt.fecha(fechaFin)} (sin IGV)`;
+    ws.getCell(`A${filaResumen}`).font = { bold:true, size:11, color:{ argb:NAVY } };
+    filaResumen++;
+    const filaTarifHead = filaResumen;
+    ["Ámbito","XS (0-1kg)","S (1-3kg)","M (3-7kg)","Kg adicional"].forEach((h,i)=>{
+      const c = ws.getCell(filaTarifHead, i+1);
+      c.value = h; c.font = { bold:true, size:9, color:{ argb:WHITE } };
+      c.fill = { type:"pattern", pattern:"solid", fgColor:{ argb:NAVY } };
       c.border = borde;
-      if (i%2===1) c.fill = { type:"pattern", pattern:"solid", fgColor:{ argb:LIGHT_GRAY } };
     });
-  });
+    tarifario.filas.forEach((t,i)=>{
+      const f = filaTarifHead + 1 + i;
+      [t.label, t.xs, t.s, t.m, t.extra].forEach((v,j)=>{
+        const c = ws.getCell(f, j+1);
+        c.value = j===0 ? v : (j===4 ? `+ S/ ${(parseFloat(v)||0).toFixed(2)}` : `S/ ${(parseFloat(v)||0).toFixed(2)}`);
+        c.font = { size:9 };
+        c.border = borde;
+        if (i%2===1) c.fill = { type:"pattern", pattern:"solid", fgColor:{ argb:LIGHT_GRAY } };
+      });
+    });
+    ws.getCell(filaTarifHead + 1 + tarifario.filas.length, 1).value = "Pedidos mayores a 7 kg: tarifa M más el kg adicional por cada kg sobre 7 (la fracción se redondea al kg superior).";
+    ws.getCell(filaTarifHead + 1 + tarifario.filas.length, 1).font = { size:8, italic:true, color:{ argb:"FF64748B" } };
+  }
 
   ws.views = [{ state:"frozen", ySplit: filaTabla, showGridLines:false }];
 
@@ -839,7 +843,7 @@ export async function generarLiquidacionTransporte({ filasTransporte, empresa, f
   URL.revokeObjectURL(url);
 }
 
-export function LiquidacionClientes({ pedidos, empresas, unidades, asignacionesUnidad, diasServicio, tarifarioVehiculoEstandar, recargoFeriadoPct, toast, onRefresh, onIr }) {
+export function LiquidacionClientes({ pedidos, empresas, unidades, asignacionesUnidad, diasServicio, tarifarioVehiculoEstandar, recargoFeriadoPct, toast, onRefresh, onIr, tarifariosCliente=[], tarifarioEstandar=[] }) {
   const hoy = diaLocal();
   const primerDiaMes = hoy.slice(0,8)+"01";
   const [empresaId, setEmpresaId] = useState("todas");
@@ -925,6 +929,23 @@ export function LiquidacionClientes({ pedidos, empresas, unidades, asignacionesU
   // Desglose por tipo de operación (ENT, REC, INV, CAM) para análisis y facturación
   const porTipoPed = {};
   filtrados.forEach(p => { const k = tipoDe(p); const g = porTipoPed[k] || (porTipoPed[k] = { n:0, monto:0 }); g.n++; g.monto += parseFloat(p.tarifa_s)||0; });
+  // Control antes de facturar: tarifa desactualizada, ámbito que no es el del distrito, o sin tarifa
+  const revisionPre = filtrados.map(p => [p, revisarTarifaPedido(p, empresas, tarifariosCliente, tarifarioEstandar)]).filter(([,r]) => r.alertas.length);
+  const nAlTarifa = revisionPre.filter(([,r]) => r.alertas.includes("tarifa")).length;
+  const nAlAmbito = revisionPre.filter(([,r]) => r.alertas.includes("ambito")).length;
+  const nAlSinTar = revisionPre.filter(([,r]) => r.alertas.includes("sin_tarifa")).length;
+  const corregibles = revisionPre.filter(([,r]) => r.recalculable).map(([p]) => p);
+  const difMonto = revisionPre.filter(([,r]) => r.recalculable).reduce((t,[,r]) => t + (r.tarifaEsperada - r.actual), 0);
+  const [corrigiendo, setCorrigiendo] = useState(false);
+  const corregirAlertas = async () => {
+    setCorrigiendo(true);
+    const r = await recalcularTarifasPedidos(corregibles, empresas, tarifariosCliente, tarifarioEstandar);
+    setCorrigiendo(false);
+    if (r.error) { toast("Error: "+r.error.message,"error"); return; }
+    toast(`${r.cambiaron} pedido${r.cambiaron===1?"":"s"} corregido${r.cambiaron===1?"":"s"} ✓${r.ambitos ? ` · ${r.ambitos} con ámbito ajustado a su distrito` : ""}. La pre-facturación se actualiza en unos segundos.`);
+    onRefresh && onRefresh({ silencioso:true });
+  };
+  const infoTarifario = empresaId!=="todas" ? tarifarioParaMostrar(empresas.find(e=>e.id===empresaId), fechaFin, tarifariosCliente, tarifarioEstandar) : null;
   const igv = subtotal * 0.18;
   const total = subtotal * 1.18;
 
@@ -1023,7 +1044,7 @@ export function LiquidacionClientes({ pedidos, empresas, unidades, asignacionesU
         await generarLiquidacionTransporte({ filasTransporte, empresa, fechaInicio, fechaFin, numeroLiquidacion, toast, servicios: conServ ? servPer : [] });
         toast("Liquidación de transporte generada ✓ — revisa el número correlativo antes de enviarla");
       } else {
-        await generarLiquidacionEntregas({ pedidosOrdenados: filtrados, empresa, fechaInicio, fechaFin, numeroLiquidacion, toast, servicios: conServ ? servPer : [] });
+        await generarLiquidacionEntregas({ pedidosOrdenados: filtrados, empresa, fechaInicio, fechaFin, numeroLiquidacion, toast, servicios: conServ ? servPer : [], tarifario: tarifarioParaMostrar(empresa, fechaFin, tarifariosCliente, tarifarioEstandar) });
         toast("Liquidación de entregas generada ✓ — revisa el número correlativo antes de enviarla");
       }
     } finally { setGenerandoLiquidacion(false); }
@@ -1084,6 +1105,25 @@ export function LiquidacionClientes({ pedidos, empresas, unidades, asignacionesU
               <Kpi icon="map" label="Viajes y servicios" valor={fmt.sol(subtotalServ)} sub={`${servPer.length} por facturar`}/>
               <Kpi icon="dollar" label="Total a facturar (con IGV)" color={B.gold} valor={fmt.sol(totalGen)} sub={`${fmt.sol(subtotalGen)} + ${fmt.sol(igvGen)} de IGV`}/>
             </div>
+
+            {infoTarifario && (
+              <div style={{ fontSize:12.5, color:B.textSec, marginBottom:12, display:"flex", gap:6, alignItems:"center", flexWrap:"wrap" }}>
+                <Ico n="receipt" size={14}/> Se cobra con: <b style={{ color:B.textPri }}>{infoTarifario.modo==="fijo" ? "precio fijo por pedido" : infoTarifario.modo==="distrito" ? "tarifa por distrito" : infoTarifario.propio ? `tarifario propio del cliente (vigente al ${fmt.fecha(fechaFin)})` : "tarifario estándar (el cliente no tiene tarifario propio)"}</b>
+                {infoTarifario.modo==="tarifario" && infoTarifario.filas.length>0 && <span style={{ color:B.textMut }}>· {infoTarifario.filas.map(f=>`${f.label}: ${fmt.sol(f.xs)} / ${fmt.sol(f.s)} / ${fmt.sol(f.m)}`).join(" · ")}</span>}
+              </div>
+            )}
+
+            {revisionPre.length>0 && (
+              <div role="alert" style={{ display:"flex", gap:10, alignItems:"flex-start", flexWrap:"wrap", background:"var(--bzf-FEF2F2, #FEF2F2)", border:"1px solid var(--bzl-FECACA, #FECACA)", borderRadius:10, padding:"12px 14px", marginBottom:16, fontSize:12.5, color:"var(--bzt-991B1B, #991B1B)", lineHeight:1.5 }}>
+                <Ico n="alert" size={17} style={{ flexShrink:0, marginTop:1 }}/>
+                <div style={{ flex:"1 1 320px" }}>
+                  <b>Revisa antes de facturar:</b> {[nAlTarifa && `${nAlTarifa} pedido${nAlTarifa===1?"":"s"} con tarifa distinta a su tarifario vigente`, nAlAmbito && `${nAlAmbito} con ámbito que no corresponde a su distrito`, nAlSinTar && `${nAlSinTar} sin tarifa`].filter(Boolean).join(" · ")}.
+                  {corregibles.length>0 && <> Al corregirlos, el subtotal cambia en <b>{difMonto>=0?"+":"−"}{fmt.sol(Math.abs(difMonto))}</b>.</>}
+                  {corregibles.length < revisionPre.length && <> {revisionPre.length-corregibles.length} no se pueden corregir aquí (anteriores al control o ya facturados).</>}
+                </div>
+                {corregibles.length>0 && <BtnPri onClick={corregirAlertas} disabled={corrigiendo}>{corrigiendo ? "Corrigiendo…" : `Corregir ${corregibles.length} pedido${corregibles.length===1?"":"s"}`}</BtnPri>}
+              </div>
+            )}
 
             {noCobrables>0 && (
               <div style={{ background:"var(--bzf-EFF6FF, #EFF6FF)", border:"1px solid var(--bzl-BFDBFE, #BFDBFE)", borderRadius:10, padding:"10px 14px", marginBottom:16, fontSize:12.5, color:"var(--bzt-1E40AF, #1E40AF)" }}>
@@ -1223,7 +1263,7 @@ export function LiquidacionClientes({ pedidos, empresas, unidades, asignacionesU
       })()}
       {confirmar && <Confirm msg={confirmar.msg} onOk={confirmar.ok} onCancel={()=>setConfirmar(null)}/>}
       {emitir && <ModalEmitirFactura empresa={empresas.find(e=>e.id===empresaId)} desde={fechaInicio} hasta={fechaFin}
-        pedidos={filtrados} subtotalPed={subtotal} porTipo={Object.fromEntries(Object.entries(porTipoPed).map(([k,g])=>[k,g.n]))} filasTransporte={filasTransporte} subtotalUnid={subtotalTransporte} servicios={servPer} subtotalServ={subtotalServ}
+        alertas={revisionPre.length} pedidos={filtrados} subtotalPed={subtotal} porTipo={Object.fromEntries(Object.entries(porTipoPed).map(([k,g])=>[k,g.n]))} filasTransporte={filasTransporte} subtotalUnid={subtotalTransporte} servicios={servPer} subtotalServ={subtotalServ}
         toast={toast} onClose={()=>setEmitir(false)}
         onEmitida={(ids) => { setEmitir(false); setEmitidos(prev => { const n = new Set(prev); ids.forEach(i=>n.add(i)); return n; }); setRecarga(r=>r+1); onRefresh && onRefresh({ silencioso:true }); }}
         onIrFacturacion={onIr ? ()=>onIr("facturacion") : null}/>}
@@ -1252,7 +1292,7 @@ export function descripcionFactura({ desde, hasta, nPed, nDiasUnid, nUnid, nServ
 }
 const enLotes = async (ids, fn, tam=150) => { for (let i=0; i<ids.length; i+=tam) { const { error } = await fn(ids.slice(i,i+tam)); if (error) return error; } return null; };
 
-export function ModalEmitirFactura({ empresa, desde, hasta, pedidos, subtotalPed, porTipo, filasTransporte, subtotalUnid, servicios, subtotalServ, toast, onClose, onEmitida, onIrFacturacion }) {
+export function ModalEmitirFactura({ alertas=0, empresa, desde, hasta, pedidos, subtotalPed, porTipo, filasTransporte, subtotalUnid, servicios, subtotalServ, toast, onClose, onEmitida, onIrFacturacion }) {
   const nDiasUnid = filasTransporte.reduce((t,f)=>t+f.dias,0);
   const subtotal = r2(subtotalPed + subtotalUnid + subtotalServ);
   const sinTarifa = pedidos.filter(p => !(parseFloat(p.tarifa_s)>0)).length;
@@ -1330,6 +1370,7 @@ export function ModalEmitirFactura({ empresa, desde, hasta, pedidos, subtotalPed
           {filasTransporte.length>0 && fila("truck", `${nDiasUnid} día${nDiasUnid===1?"":"s"} de ${filasTransporte.length} unidad${filasTransporte.length===1?"":"es"}`, subtotalUnid)}
           {servicios.length>0 && fila("map", `${servicios.length} viaje${servicios.length===1?"":"s"}, recojo${servicios.length===1?"":"s"} o servicio${servicios.length===1?"":"s"}`, subtotalServ)}
         </div>
+        {alertas>0 && <div role="alert" style={{ background:"var(--bzf-FEF2F2, #FEF2F2)", border:"1px solid var(--bzl-FECACA, #FECACA)", borderRadius:10, padding:"9px 12px", fontSize:12.5, color:"var(--bzt-991B1B, #991B1B)", marginBottom:14 }}><b>{alertas} pedido{alertas===1?"":"s"} con alerta de tarifa o ámbito.</b> Cierra esta ventana y usa «Corregir» en la pre-facturación antes de registrar la factura.</div>}
         {sinTarifa>0 && <div style={{ background:"var(--bzf-FFF7ED, #FFF7ED)", border:"1px solid var(--bzl-FDBA74, #FDBA74)", borderRadius:10, padding:"9px 12px", fontSize:12.5, color:"var(--bzt-9A3412, #9A3412)", marginBottom:14 }}>{sinTarifa} pedido{sinTarifa===1?"":"s"} no tiene{sinTarifa===1?"":"n"} tarifa y entraría{sinTarifa===1?"":"n"} en S/ 0. Si deben cobrarse, cierra esta ventana y corrige su tarifa primero.</div>}
 
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:12 }}>

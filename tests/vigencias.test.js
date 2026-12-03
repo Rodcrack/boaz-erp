@@ -40,3 +40,36 @@ describe("Recalcular tarifa de un pedido N-DLigth", () => {
     setHistorialTarifasGlobal([]);
   });
 });
+
+import { revisarTarifaPedido } from "../src/erp/base.jsx";
+describe("Alertas de tarifa y ámbito", () => {
+  const emp2 = { id:"nd", modo_pedido:"tarifario" };
+  const semi = { ...actual[0], ambito:"semi_urbano", tarifa_xs:17, tarifa_s:20, tarifa_m:23 };
+  it("pedido de Cercado de Lima cargado como Urbano con tarifa vieja: alerta de ámbito y de tarifa", () => {
+    const p = { empresa_id:"nd", created_at:"2026-12-02T15:00:00Z", dest_distrito:"Cercado de Lima", ambito:"urbano", tarifa_s:10, peso_kg:1, tipo_servicio:"same_day" };
+    const r = revisarTarifaPedido(p, [emp2], [actual[0], semi], []);
+    expect(r.alertas).toEqual(expect.arrayContaining(["ambito","tarifa"]));
+    expect(r.ambitoEsperado).toBe("semi_urbano"); expect(r.tarifaEsperada).toBe(17); expect(r.recalculable).toBe(true);
+  });
+  it("pedido correcto: sin alertas", () => {
+    const p = { empresa_id:"nd", created_at:"2026-12-02T15:00:00Z", dest_distrito:"Miraflores", ambito:"urbano", tarifa_s:15, peso_kg:1, tipo_servicio:"same_day" };
+    expect(revisarTarifaPedido(p, [emp2], [actual[0], semi], []).alertas).toEqual([]);
+  });
+  it("pedido anterior al control: no alerta de tarifa y no se recalcula", () => {
+    const p = { empresa_id:"nd", created_at:"2026-11-20T15:00:00Z", dest_distrito:"Lima", ambito:"urbano", tarifa_s:10, peso_kg:1, tipo_servicio:"same_day" };
+    const r = revisarTarifaPedido(p, [emp2], [actual[0], semi], []);
+    expect(r.alertas).toEqual([]); expect(r.recalculable).toBe(false);
+  });
+  it("pedido facturado: no se recalcula", () => {
+    const p = { empresa_id:"nd", factura_id:"f1", created_at:"2026-12-02T15:00:00Z", dest_distrito:"Lima", ambito:"urbano", tarifa_s:10, peso_kg:1 };
+    expect(revisarTarifaPedido(p, [emp2], [actual[0], semi], []).recalculable).toBe(false);
+  });
+});
+
+describe("La corrección nunca borra un precio puesto a mano", () => {
+  it("recolección con tarifa manual y sin tarifa de recolección configurada: sin alerta y se conserva", () => {
+    const p = { empresa_id:"nd", tipo_operacion:"recoleccion", created_at:"2026-12-02T15:00:00Z", dest_distrito:"Ate", ambito:"semi_urbano", tarifa_s:25 };
+    const r = revisarTarifaPedido(p, [{ id:"nd", modo_pedido:"tarifario" }], [], []);
+    expect(r.alertas).toEqual([]); expect(r.tarifaEsperada).toBe(25);
+  });
+});

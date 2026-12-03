@@ -283,6 +283,69 @@ export async function geocodificarDireccion(direccion, distrito) {
 }
 export const esperar = (ms) => new Promise(r => setTimeout(r, ms));
 
+// ── CONTROL DE TARIFAS Y ÁMBITOS ──────────────────────────────
+// Desde esta fecha el ERP controla que cada pedido tenga el ámbito de su distrito y la tarifa
+// de su tarifario vigente. Los pedidos anteriores conservan lo que tienen (salvo que no tengan tarifa).
+export const CONTROL_TARIFAS_DESDE = "2026-11-30";
+export const ALERTAS_TARIFA = {
+  sin_tarifa: { txt:"Sin tarifa", tip:"El pedido no tiene tarifa: no suma en la pre-facturación." },
+  ambito:     { txt:"Ámbito no coincide", tip:"El ámbito guardado no es el de su distrito según las zonas vigentes." },
+  tarifa:     { txt:"Tarifa desactualizada", tip:"La tarifa guardada no coincide con el tarifario vigente en la fecha del pedido." },
+};
+// Revisa un pedido: qué ámbito y tarifa le corresponden y qué alertas tiene
+export function revisarTarifaPedido(p, empresas, tarifariosCliente, tarifarioEstandar) {
+  const fecha = p.created_at ? diaLocal(new Date(p.created_at)) : null;
+  const empresa = (empresas||[]).find(e=>e.id===p.empresa_id) || null;
+  const controlado = !!fecha && fecha >= CONTROL_TARIFAS_DESDE;
+  const actual = parseFloat(p.tarifa_s)||0;
+  const ambDist = controlado ? ambitoDeDistrito(p.dest_distrito, fecha) : null;
+  const ambito = ambDist || p.ambito;
+  const c = calcularTarifaPedido({ empresa, ambito, tipoServicio:p.tipo_servicio, pesoKg:parseFloat(p.peso_kg), distrito:p.dest_distrito, embalaje:!!p.con_embalaje, tipoOperacion:tipoDe(p), fecha }, tarifariosCliente, tarifarioEstandar);
+  const alertas = [];
+  if (!(actual>0)) alertas.push("sin_tarifa");
+  if (ambDist && p.ambito && ambDist!==p.ambito) alertas.push("ambito");
+  // Si el tarifario no da precio (S/ 0, p. ej. sin tarifa de recolección configurada), se respeta la tarifa puesta a mano
+  const tarifaEsperada = c.tarifa > 0 ? c.tarifa : actual;
+  if (controlado && actual>0 && Math.abs(actual - tarifaEsperada) > 0.005) alertas.push("tarifa");
+  // Se puede recalcular si no está facturado y es del período controlado (o no tiene tarifa)
+  const recalculable = !p.factura_id && (controlado || !(actual>0));
+  return { fecha, controlado, ambitoEsperado: ambDist, ambitoNuevo: ambDist && ambDist!==p.ambito ? ambDist : null, tarifaEsperada, actual, origen: c.origen, alertas, recalculable };
+}
+// Recalcula y guarda tarifa (y ámbito) de una lista de pedidos. Devuelve un resumen.
+export async function recalcularTarifasPedidos(lista, empresas, tarifariosCliente, tarifarioEstandar) {
+  const grupos = {}; let cambiaron = 0, ambitos = 0; const omitidos = [];
+  for (const p of lista) {
+    const r = revisarTarifaPedido(p, empresas, tarifariosCliente, tarifarioEstandar);
+    if (!r.recalculable) { omitidos.push(p); continue; }
+    if (r.ambitoNuevo) ambitos++;
+    if (r.ambitoNuevo || Math.abs(r.actual - r.tarifaEsperada) > 0.005) cambiaron++;
+    const k = `${r.tarifaEsperada}|${r.ambitoNuevo||""}`;
+    (grupos[k] || (grupos[k] = [])).push(p.id);
+  }
+  for (const k in grupos) {
+    const [t, amb] = k.split("|");
+    for (let i=0; i<grupos[k].length; i+=150) {
+      const { error } = await sb.from("pedidos").update({ tarifa_s: parseFloat(t), ...(amb ? { ambito: amb } : {}) }).in("id", grupos[k].slice(i,i+150));
+      if (error) return { error, cambiaron, ambitos, omitidos };
+    }
+  }
+  return { error:null, total: lista.length - omitidos.length, cambiaron, ambitos, omitidos };
+}
+// Tarifario vigente de un cliente en una fecha, en filas listas para mostrar (Excel/PDF)
+export function tarifarioParaMostrar(empresa, fecha, tarifariosCliente=[], tarifarioEstandar=[]) {
+  const AMB = [["urbano","Urbano"],["semi_urbano","Semi Urbano"],["periferico","Periférico"]];
+  const vig = tarifariosVigentes(tarifariosCliente, fecha);
+  let propio = false;
+  const filas = AMB.map(([k, label]) => {
+    const t = empresa && obtenerTarifaEmpresa(empresa.id, k, "same_day", vig);
+    if (t) propio = true;
+    const e = t || obtenerTarifaEstandar(k, "same_day", tarifarioEstandar) || {};
+    return { ambito:k, label, xs:e.tarifa_xs, s:e.tarifa_s, m:e.tarifa_m, extra:e.extra_kg ?? 1, propio: !!t };
+  }).filter(f => f.xs!=null);
+  const modo = empresa && empresa.modo_pedido;
+  return { filas, propio, modo: modo==="fijo" || modo==="distrito" ? modo : "tarifario" };
+}
+
 // ── TIPOS DE OPERACIÓN ────────────────────────────────────────
 // Cada tipo tiene su código (para análisis y facturación) y su prefijo de tracking con correlativo propio.
 export const TIPOS_OPERACION = {

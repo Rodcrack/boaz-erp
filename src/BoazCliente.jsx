@@ -1480,27 +1480,36 @@ async function generarLiquidacionEntregasCliente({ pedidosOrdenados, empresa, fe
     filaResumen++;
   });
 
-  filaResumen++;
-  ws.getCell(`A${filaResumen}`).value = "TARIFARIO SAME DAY DE REFERENCIA (sin IGV)";
-  ws.getCell(`A${filaResumen}`).font = { bold:true, size:11, color:{ argb:NAVY } };
-  filaResumen++;
-  const filaTarifHead = filaResumen;
-  ["Ámbito","XS (0-1kg)","S (1-3kg)","M (3-7kg)"].forEach((h,i)=>{
-    const c = ws.getCell(filaTarifHead, i+1);
-    c.value = h; c.font = { bold:true, size:9, color:{ argb:WHITE } };
-    c.fill = { type:"pattern", pattern:"solid", fgColor:{ argb:NAVY } };
-    c.border = borde;
-  });
-  [["Urbano",10,13,16],["Semi Urbano",12,15,18],["Periférico",15,18,22]].forEach((fila,i)=>{
-    const f = filaTarifHead + 1 + i;
-    fila.forEach((v,j)=>{
-      const c = ws.getCell(f, j+1);
-      c.value = j===0 ? v : `S/ ${v}`;
-      c.font = { size:9 };
+  // Tarifario vigente de ESTE cliente (lo entrega el servidor). Si no se puede leer, no se muestra
+  // ninguna tabla: mejor nada que precios que no son los suyos.
+  let tarifario = null;
+  try { const { data } = await rpcCli("cli_tarifario_vigente", { p_fecha: fechaFin }); if (data && data.modo==="tarifario" && Array.isArray(data.filas) && data.filas.length) tarifario = data; } catch {}
+  if (tarifario) {
+    filaResumen++;
+    ws.getCell(`A${filaResumen}`).value = `TARIFARIO VIGENTE AL ${fechaFin.split("-").reverse().join("/")} (sin IGV)`;
+    ws.getCell(`A${filaResumen}`).font = { bold:true, size:11, color:{ argb:NAVY } };
+    filaResumen++;
+    const filaTarifHead = filaResumen;
+    ["Ámbito","XS (0-1kg)","S (1-3kg)","M (3-7kg)","Kg adicional"].forEach((h,i)=>{
+      const c = ws.getCell(filaTarifHead, i+1);
+      c.value = h; c.font = { bold:true, size:9, color:{ argb:WHITE } };
+      c.fill = { type:"pattern", pattern:"solid", fgColor:{ argb:NAVY } };
       c.border = borde;
-      if (i%2===1) c.fill = { type:"pattern", pattern:"solid", fgColor:{ argb:LIGHT_GRAY } };
     });
-  });
+    const NOM = { urbano:"Urbano", semi_urbano:"Semi Urbano", periferico:"Periférico" };
+    tarifario.filas.forEach((t,i)=>{
+      const f = filaTarifHead + 1 + i;
+      [NOM[t.ambito]||t.ambito, t.tarifa_xs, t.tarifa_s, t.tarifa_m, t.extra_kg].forEach((v,j)=>{
+        const c = ws.getCell(f, j+1);
+        c.value = j===0 ? v : (j===4 ? `+ S/ ${(parseFloat(v)||0).toFixed(2)}` : `S/ ${(parseFloat(v)||0).toFixed(2)}`);
+        c.font = { size:9 };
+        c.border = borde;
+        if (i%2===1) c.fill = { type:"pattern", pattern:"solid", fgColor:{ argb:LIGHT_GRAY } };
+      });
+    });
+    ws.getCell(filaTarifHead + 1 + tarifario.filas.length, 1).value = "Pedidos mayores a 7 kg: tarifa M más el kg adicional por cada kg sobre 7 (la fracción se redondea al kg superior).";
+    ws.getCell(filaTarifHead + 1 + tarifario.filas.length, 1).font = { size:8, italic:true, color:{ argb:"FF64748B" } };
+  }
 
   ws.views = [{ state:"frozen", ySplit: filaTabla, showGridLines:false }];
 

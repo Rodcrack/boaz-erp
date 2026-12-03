@@ -1,6 +1,6 @@
 // BOAZ ERP — módulo "pedidos" (parte de BoazERP; ver src/BoazERP.jsx)
 import { useState, useEffect, useCallback, useRef, useMemo, Fragment } from "react";
-import { alfa, Ayuda, ALIAS_DISTRITOS, B, BADGE_SERVICIO, ZONAS_LIMA, ZONAS_VIGENCIA, ambitoDeDistrito, ESTADOS_PRODUCTO, EtiquetaTipo, MOTIVOS_DEVOLUCION, TIPOS_OPERACION, etiquetaEstado, generarCodigoPedido, normalizarTipoOperacion, tipoDe, BtnIco, BtnPri, BtnSec, Buscador, CARD, Chip, Confirm, ESTADOS_PEDIDO, EstadoVacio, ICONOS_HIST, Ico, TD, TDN, TDS, Tabs, Th, XLSX, agruparHistorial, asegurarXLSX, calcularTarifaPedido, diaLocal, esperar, fmt, geocodificarDireccion, getTarifaSameDay, inp, lbl, sb, usePaginacion } from "./base.jsx";
+import { alfa, Ayuda, ALIAS_DISTRITOS, ALERTAS_TARIFA, B, BADGE_SERVICIO, CONTROL_TARIFAS_DESDE, recalcularTarifasPedidos, revisarTarifaPedido, ZONAS_LIMA, ZONAS_VIGENCIA, ambitoDeDistrito, ESTADOS_PRODUCTO, EtiquetaTipo, MOTIVOS_DEVOLUCION, TIPOS_OPERACION, etiquetaEstado, generarCodigoPedido, normalizarTipoOperacion, tipoDe, BtnIco, BtnPri, BtnSec, Buscador, CARD, Chip, Confirm, ESTADOS_PEDIDO, EstadoVacio, ICONOS_HIST, Ico, TD, TDN, TDS, Tabs, Th, XLSX, agruparHistorial, asegurarXLSX, calcularTarifaPedido, diaLocal, esperar, fmt, geocodificarDireccion, getTarifaSameDay, inp, lbl, sb, usePaginacion } from "./base.jsx";
 import { bandaDePeso } from "./ventas.jsx";
 
 // ══════════════════════════════════════════════════════════════
@@ -51,8 +51,20 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
   const [fDesde, setFDesde] = useState(""); const [fHasta, setFHasta] = useState("");
   const [fSinTar, setFSinTar] = useState(false);
   const [fTipo, setFTipo] = useState("");
-  const nFiltros = [fEmp,fRep,fDesde,fHasta,fSinTar,fTipo].filter(Boolean).length;
-  const limpiarFiltros = () => { setFEmp(""); setFRep(""); setFDesde(""); setFHasta(""); setFSinTar(false); setFTipo(""); };
+  const [fAlertas, setFAlertas] = useState(false);
+  const nFiltros = [fEmp,fRep,fDesde,fHasta,fSinTar,fTipo,fAlertas].filter(Boolean).length;
+  const limpiarFiltros = () => { setFEmp(""); setFRep(""); setFDesde(""); setFHasta(""); setFSinTar(false); setFTipo(""); setFAlertas(false); };
+  // Alertas de tarifa/ámbito (solo pedidos del período controlado y sin facturar)
+  const alertasPed = useMemo(() => {
+    const m = new Map();
+    for (const p of pedidos) {
+      if (p.factura_id || !p.created_at || diaLocal(new Date(p.created_at)) < CONTROL_TARIFAS_DESDE) continue;
+      const r = revisarTarifaPedido(p, empresas, tarifariosCliente||[], tarifarioEstandar||[]);
+      const a = r.alertas.filter(x => x!=="sin_tarifa");
+      if (a.length) m.set(p.id, { ...r, alertas:a });
+    }
+    return m;
+  }, [pedidos, empresas, tarifariosCliente, tarifarioEstandar]);
   // Columnas visibles (se recuerda en este navegador)
   const COLS_PED = [["tracking","Tracking",true],["orden_cliente","N° orden"],["cliente","Cliente"],["destinatario","Destinatario",true],["direccion","Dirección"],["peso","Peso"],["tamano","Tamaño"],["servicio","Servicio"],["ambito","Ámbito"],["repartidor","Repartidor"],["estado","Estado",true],["fecha","Fecha"]];
   const [ocultas, setOcultas] = useState(() => { try { const v = JSON.parse(localStorage.getItem("boaz_ped_cols")); return Array.isArray(v) ? v : ["tamano","ambito"]; } catch { return ["tamano","ambito"]; } });
@@ -67,6 +79,7 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
   const filtrados = pedidos.filter(p => {
     if (fEmp && p.empresa_id!==fEmp) return false;
     if (fSinTar && (parseFloat(p.tarifa_s)||0) > 0) return false;
+    if (fAlertas && !alertasPed.has(p.id)) return false;
     if (fTipo && (fTipo==="_recolectados" ? !p.recolectado_at || tipoDe(p)!=="entrega" : tipoDe(p)!==fTipo)) return false;
     if (fRep && (fRep==="_sin" ? !!p.repartidor_id : p.repartidor_id!==fRep)) return false;
     if ((fDesde||fHasta) && p.created_at) { const d = diaLocal(new Date(p.created_at)); if ((fDesde && d<fDesde) || (fHasta && d>fHasta)) return false; }
@@ -118,37 +131,20 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
       toast(`${selFilas.length} pedido${selFilas.length===1?"":"s"} asignado${selFilas.length===1?"":"s"} ✓`); setSel(new Set()); onRefresh();
     }});
   };
-  // Recalcula la tarifa con el tarifario que regía en la fecha de cada pedido.
-  // En pedidos desde la vigencia de las zonas nuevas, además corrige el ámbito según el distrito
-  // (p. ej. «Cercado de Lima» cargado como Urbano pasa a Semi Urbano). Los pedidos facturados no se tocan.
+  // Recalcula la tarifa con el tarifario vigente en la fecha de cada pedido y corrige el ámbito según el distrito.
+  // Nunca toca pedidos facturados ni pedidos anteriores al control que ya tienen tarifa.
   const masivoTarifa = () => {
     if (!selFilas.length) return;
-    const facturados = selFilas.filter(p => p.factura_id);
-    const aRecalcular = selFilas.filter(p => !p.factura_id);
-    if (!aRecalcular.length) { toast("Los pedidos seleccionados ya están en una factura: su tarifa no se recalcula. Si hay un error, anula la factura primero.","error"); return; }
-    setConfirmar({ msg:`Se recalculará la tarifa de ${aRecalcular.length} pedido${aRecalcular.length===1?"":"s"} con el tarifario que regía en su fecha de registro. En los registrados desde el ${fmt.fecha(ZONAS_VIGENCIA)} también se corrige el ámbito según el distrito.${facturados.length ? ` ${facturados.length} pedido${facturados.length===1?"":"s"} ya facturado${facturados.length===1?"":"s"} no se tocará${facturados.length===1?"":"n"}.` : ""}`, ok: async () => {
-      const grupos = {};
-      let ambitosCorregidos = 0, cambiaron = 0;
-      for (const p of aRecalcular) {
-        const fecha = p.created_at ? diaLocal(new Date(p.created_at)) : null;
-        const ambDist = fecha && fecha >= ZONAS_VIGENCIA ? ambitoDeDistrito(p.dest_distrito, fecha) : null;
-        const ambito = ambDist || p.ambito;
-        const c = calcularTarifaPedido({ empresa:(empresas||[]).find(e=>e.id===p.empresa_id)||null, ambito, tipoServicio:p.tipo_servicio, pesoKg:parseFloat(p.peso_kg), distrito:p.dest_distrito, embalaje:!!p.con_embalaje, tipoOperacion:tipoDe(p), fecha }, tarifariosCliente, tarifarioEstandar);
-        const corrige = ambDist && ambDist!==p.ambito;
-        if (corrige) ambitosCorregidos++;
-        if (corrige || Math.abs((parseFloat(p.tarifa_s)||0) - c.tarifa) > 0.001) cambiaron++;
-        const k = `${c.tarifa}|${corrige ? ambDist : ""}`;
-        (grupos[k] || (grupos[k] = [])).push(p.id);
-      }
-      let error = null;
-      for (const k in grupos) {
-        if (error) break;
-        const [t, amb] = k.split("|");
-        ({ error } = await sb.from("pedidos").update({ tarifa_s: parseFloat(t), ...(amb ? { ambito: amb } : {}) }).in("id", grupos[k]));
-      }
+    const revs = selFilas.map(p => [p, revisarTarifaPedido(p, empresas, tarifariosCliente, tarifarioEstandar)]);
+    const ok = revs.filter(([,r]) => r.recalculable).map(([p]) => p);
+    const nFact = selFilas.filter(p => p.factura_id).length, nAnt = selFilas.length - ok.length - nFact;
+    if (!ok.length) { toast(nFact ? "Los pedidos seleccionados ya están facturados: su tarifa no se recalcula. Si hay un error, anula la factura primero." : `Los pedidos anteriores al ${fmt.fecha(CONTROL_TARIFAS_DESDE)} conservan su tarifa.`,"error"); return; }
+    const nCambian = revs.filter(([,r]) => r.recalculable && (r.ambitoNuevo || Math.abs(r.actual-r.tarifaEsperada)>0.005)).length;
+    setConfirmar({ msg:`Se recalculará la tarifa de ${ok.length} pedido${ok.length===1?"":"s"} con el tarifario vigente en su fecha y el ámbito de su distrito: ${nCambian} cambiará${nCambian===1?"":"n"}.${nFact ? ` ${nFact} ya facturado${nFact===1?"":"s"} no se toca${nFact===1?"":"n"}.` : ""}${nAnt ? ` ${nAnt} anterior${nAnt===1?"":"es"} al ${fmt.fecha(CONTROL_TARIFAS_DESDE)} conserva${nAnt===1?"":"n"} su tarifa.` : ""}`, ok: async () => {
+      const r = await recalcularTarifasPedidos(ok, empresas, tarifariosCliente, tarifarioEstandar);
       setConfirmar(null);
-      if (error) { toast("Error: "+error.message,"error"); return; }
-      toast(`Tarifa recalculada en ${aRecalcular.length} pedido${aRecalcular.length===1?"":"s"} ✓ · ${cambiaron} cambiaron${ambitosCorregidos ? ` · ${ambitosCorregidos} con ámbito corregido según su distrito` : ""}`); setSel(new Set()); onRefresh();
+      if (r.error) { toast("Error: "+r.error.message,"error"); return; }
+      toast(`Tarifa recalculada en ${r.total} pedido${r.total===1?"":"s"} ✓ · ${r.cambiaron} cambiaron${r.ambitos ? ` · ${r.ambitos} con ámbito corregido según su distrito` : ""}`); setSel(new Set()); onRefresh();
     }});
   };
   const exportarPedidos = async (filas) => {
@@ -248,6 +244,9 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
           <label style={{ display:"flex", alignItems:"center", gap:7, fontSize:13, color:B.textPri, cursor:"pointer", paddingBottom:9 }}>
             <input type="checkbox" checked={fSinTar} onChange={e=>setFSinTar(e.target.checked)} style={{ width:16, height:16 }}/> Solo sin tarifa{sinTarifa>0 && <span style={{ color:"var(--bzt-B45309, #B45309)", fontWeight:700 }}>({sinTarifa})</span>}
           </label>
+          <label title="Ámbito distinto al de su distrito o tarifa distinta a su tarifario vigente" style={{ display:"flex", alignItems:"center", gap:7, fontSize:13, color:B.textPri, cursor:"pointer", paddingBottom:9 }}>
+            <input type="checkbox" checked={fAlertas} onChange={e=>setFAlertas(e.target.checked)} style={{ width:16, height:16 }}/> Con alertas de tarifa o ámbito{alertasPed.size>0 && <span style={{ color:"var(--bzt-B91C1C, #B91C1C)", fontWeight:700 }}>({alertasPed.size})</span>}
+          </label>
           {nFiltros>0 && <BtnSec onClick={limpiarFiltros}>Limpiar</BtnSec>}
         </div>
       )}
@@ -345,6 +344,7 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
                         {p.peso_kg ? <span style={{ fontSize:11, fontWeight:700, padding:"2px 8px", borderRadius:6, background:"var(--bzf-F0F4F8, #F0F4F8)", color:B.navy }}>{bandaDePeso(p.peso_kg)} · {p.peso_kg} kg</span> : null}
                         {p.cobro_destino && <span style={{ fontSize:11, fontWeight:700, padding:"2px 8px", borderRadius:6, background:"var(--bzf-FFF7ED, #FFF7ED)", color:"var(--bzt-B45309, #B45309)" }}>COD {fmt.sol(p.monto_cobrar)}</span>}
                         {sinTar && <span style={{ fontSize:11, fontWeight:700, padding:"2px 8px", borderRadius:6, background:"var(--bzf-FEF2F2, #FEF2F2)", color:"var(--bzt-B91C1C, #B91C1C)" }}>Sin tarifa</span>}
+                        <ChipsAlerta r={alertasPed.get(p.id)}/>
                       </div>
                     </div>
                     <div onClick={e=>e.stopPropagation()} style={{ display:"flex", alignItems:"center", gap:8, marginTop:10, paddingTop:10, paddingLeft:28, borderTop:`1px solid ${B.border}` }}>
@@ -398,6 +398,7 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
                   onClick={()=>setModalDetalle(p)}>
                   <td style={{ ...TD, paddingRight:0, width:36 }} onClick={e=>e.stopPropagation()}><input type="checkbox" checked={sel.has(p.id)} onChange={()=>toggleSel(p.id)} aria-label={`Seleccionar ${p.omd}`}/></td>
                   <td style={{ ...TD, fontWeight:700, color:B.navy, whiteSpace:"nowrap" }}>{p.omd}
+                    {alertasPed.has(p.id) && <div style={{ marginTop:3 }}><ChipsAlerta r={alertasPed.get(p.id)}/></div>}
                     {(tipoDe(p)!=="entrega" || p.recolectado_at) && <div style={{ marginTop:3 }}>{tipoDe(p)!=="entrega" ? <EtiquetaTipo tipo={p.tipo_operacion} size={10}/> : <span title={`Recolectado el ${fmt.fechaHora(p.recolectado_at)}`} style={{ fontSize:10, fontWeight:700, padding:"2px 7px", borderRadius:6, background:"var(--bzf-F0FDFA, #F0FDFA)", color:"var(--bzt-0F766E, #0F766E)" }}>Recolectado</span>}</div>}</td>
                   <td style={{ ...TDS, whiteSpace:"nowrap" }}>{p.cliente_referencia||"—"}</td>
                   <td style={TDS}><div title={nomEmp[p.empresa_id]||""} style={{ maxWidth:160, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{nomEmp[p.empresa_id]||"—"}</div></td>
@@ -490,6 +491,16 @@ export function Pedidos({ pedidos, repartidores, empresas, tarifariosCliente, ta
       {confirmar && <Confirm msg={confirmar.msg} onOk={confirmar.ok} onCancel={()=>setConfirmar(null)}/>}
     </div>
   );
+}
+
+// Etiquetas de alerta de un pedido (ámbito o tarifa que no coinciden con lo vigente)
+export function ChipsAlerta({ r }) {
+  if (!r || !r.alertas || !r.alertas.length) return null;
+  const AMB = { urbano:"Urbano", semi_urbano:"Semi Urbano", periferico:"Periférico" };
+  return <>{r.alertas.map(a => {
+    const det = a==="ambito" ? ` → ${AMB[r.ambitoEsperado]||r.ambitoEsperado}` : a==="tarifa" ? `: ${fmt.sol(r.actual)} → ${fmt.sol(r.tarifaEsperada)}` : "";
+    return <span key={a} title={(ALERTAS_TARIFA[a]||{}).tip + " Selecciónalo y usa «Recalcular tarifa»."} style={{ display:"inline-flex", alignItems:"center", gap:3, fontSize:10.5, fontWeight:700, padding:"2px 7px", borderRadius:6, marginRight:4, background:"var(--bzf-FEF2F2, #FEF2F2)", color:"var(--bzt-B91C1C, #B91C1C)", whiteSpace:"nowrap" }}><Ico n="alert" size={11}/>{(ALERTAS_TARIFA[a]||{}).txt}{det}</span>;
+  })}</>;
 }
 
 // Piezas del formulario (fuera del componente para que los campos no se vuelvan a crear en cada tecla)
@@ -1300,6 +1311,12 @@ export function ModalCargaMasiva({ repartidores, empresas, tarifariosCliente, ta
             Selecciona el cliente (empresa) arriba antes de confirmar — el botón no hace nada hasta que lo elijas.
           </div>
         )}
+
+        {filas.some(f=>f._ambito_corregido) && (() => { const c = filas.filter(f=>f._ambito_corregido); const dist = [...new Set(c.map(f=>f.dest_distrito))].slice(0,6).join(", "); return (
+          <div role="alert" style={{ display:"flex", gap:8, background:"var(--bzf-FFF7ED, #FFF7ED)", border:"1px solid var(--bzl-FDBA74, #FDBA74)", borderRadius:10, padding:"10px 14px", marginBottom:12, fontSize:12.5, color:"var(--bzt-9A3412, #9A3412)", lineHeight:1.5 }}>
+            <Ico n="alert" size={16} style={{ flexShrink:0, marginTop:1 }}/>
+            <div><b>{c.length} fila{c.length===1?"":"s"} con el ámbito equivocado en el Excel</b> ({dist}{c.length>6?"…":""}). Se corrigió al ámbito oficial de su distrito para que tomen la tarifa correcta; las verás marcadas como «corregido». Avísale al cliente para que actualice su plantilla.</div>
+          </div>); })()}
 
         {filas.length > 0 && (
           <div style={{ border:`1px solid ${B.border}`, borderRadius:10, overflow:"hidden", marginBottom:16 }}>
